@@ -149,7 +149,8 @@ def walk_forward_cv(
     tune: bool = False,
     n_trials: int = 30,
     n_top_features: int = 40,
-) -> List[Dict]:
+    build_ensemble: bool = False,
+):
     """
     Walk-forward cross-validation with purged gap.
 
@@ -184,6 +185,11 @@ def walk_forward_cv(
         List of fold results with metrics
     """
     from .model_lgbm import LightGBMModel
+
+    ensemble = None
+    if build_ensemble:
+        from .ensemble import WalkForwardEnsemble
+        ensemble = WalkForwardEnsemble()
 
     years = sorted(df['year'].unique())
     min_train_years = 4
@@ -298,4 +304,15 @@ def walk_forward_cv(
         if test_ic is not None:
             print(f"  Test IC: {test_ic:.4f} (p={test_ic_p:.4f}), Spearman: {test_spearman:.4f}")
 
+        if ensemble is not None:
+            ensemble.add_fold(
+                model=model,
+                medians=medians,
+                feature_cols=feature_cols,
+                train_years=f"{train_years[0]}-{train_years[-1]}",
+                val_years=f"{val_years[0]}-{val_years[-1]}",
+            )
+
+    if build_ensemble:
+        return fold_results, ensemble
     return fold_results

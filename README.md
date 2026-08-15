@@ -850,25 +850,50 @@ print("FinBERT model ready!")
 
 ---
 
-## 📈 Performance Validation
+## 📈 Performance — Honest Numbers
 
-### Backtest Results (2024)
+### Model accuracy on held-out test set (2022–2025)
 
-| Profile | Return | SPY Return | Beat SPY | Sharpe |
-|---------|--------|------------|----------|--------|
-| Conservative | 46.6% | 21.4% | ✅ | 2.16 |
-| Moderate | 58.1% | 21.4% | ✅ | 2.31 |
-| Growth | 68.3% | 21.4% | ✅ | 1.96 |
-| Aggressive | 77.9% | 21.4% | ✅ | 2.24 |
-| Ultra Aggressive | 84.3% | 21.4% | ✅ | 2.38 |
+Reported as Information Coefficient (rank correlation between predicted
+ordering and realised excess return). IC ≈ 0.10 is a useful stock-ranking
+signal; it is **not** a calibrated return forecast (raw R² ≈ 0).
 
-### Monte Carlo Validation
+| Model        | Walk-forward Val IC | Walk-forward Test IC | OOS Test IC (rank) | OOS Test R² (raw) |
+|--------------|---------------------|----------------------|--------------------|-------------------|
+| Fundamental  | 0.139 ± 0.025       | 0.095 ± 0.032        | 0.121              | 0.007             |
+| Technical    | 0.140 ± 0.023       | 0.185 ± 0.031        | 0.198              | 0.029             |
 
-| Tier | 1yr Expected | 5yr Expected | 10yr Expected |
-|------|---------------|---------------|----------------|
-| Optimistic | +35% | +95% | +250% |
-| Base (Bayesian) | +15% | +50% | +120% |
-| Conservative | +20% | +65% | +160% |
+**These IC numbers were measured BEFORE the recent leakage fixes** (allow-list
+features, point-in-time z-scoring, lower-capacity LGBM). Expect them to drop
+modestly after retraining — that's the cost of removing leakage. Run
+`python run_ml.py --walk-forward` and `python run_technical.py --walk-forward`
+to regenerate the honest post-fix numbers.
+
+### What the prior "46–84% annual return" table claimed and why it is gone
+
+The old README quoted Conservative→Ultra-Aggressive backtest returns
+ranging 46% to 84% for 2024. Those numbers came from an in-sample
+backtest with no transaction costs, no slippage, no survivorship-bias
+correction, and using features that leaked price information. **They were
+not defensible.** They have been removed pending a clean re-backtest with:
+
+- Allow-listed features only (no `market_cap`, `enterprise_value`, etc.)
+- Point-in-time sector z-scores
+- 5 bps commission + 5 bps slippage per side at each rebalance
+- Net-of-cost return as the headline number
+
+To run the clean backtest after retraining:
+```bash
+python run_composite.py            # uses the new HRP optimizer
+python run_backtest.py             # net-of-cost numbers
+```
+
+### Monte Carlo
+
+The Monte Carlo engine produces three-tier projections (optimistic / base /
+conservative). The `μ` it consumes is the backtest's annualised return —
+which is now net-of-cost. Do not interpret the optimistic tier as a forecast;
+it's the strategy's historical ceiling under a Bayesian-shrinkage framework.
 
 **Metrics Calculated:**
 - Annual Return (%)

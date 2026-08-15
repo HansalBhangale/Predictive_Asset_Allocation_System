@@ -335,12 +335,13 @@ def run_walk_forward_train(
 
     feature_cols = get_feature_columns(df)
 
-    # Run walk-forward CV
-    fold_results = walk_forward_cv(
+    # Run walk-forward CV and build an inference ensemble at the same time
+    fold_results, ensemble = walk_forward_cv(
         df, feature_cols, train_target_col, target_col,
         n_splits=n_splits, gap=4,
         tune=tune_hyperparams, n_trials=n_trials,
         n_top_features=n_top_features,
+        build_ensemble=True,
     )
 
     # Aggregate results
@@ -370,10 +371,22 @@ def run_walk_forward_train(
     }
     save_metrics(wf_metrics, str(output_path / 'walk_forward_metrics.json'))
 
-    # Train final model on all data (excluding test period) for production use
+    # Persist the ensemble for production inference. This is the
+    # recommended model to ship — averaging predictions across folds is
+    # more robust than the single-train final model whose val window is
+    # entirely COVID (2020-2021).
+    ensemble_path = output_path / 'model_1y_ensemble.pkl'
+    ensemble.save(str(ensemble_path))
+
+    # Train single-train final model on all non-test data — kept for
+    # backward compatibility and as a diagnostic. Production inference
+    # should prefer `model_1y_ensemble.pkl`.
     print("\n" + "=" * 60)
-    print("TRAINING FINAL MODEL ON ALL NON-TEST DATA")
+    print("TRAINING FINAL MODEL ON ALL NON-TEST DATA (diagnostic)")
     print("=" * 60)
+    print("NOTE: For production inference prefer the ensemble at "
+          f"{ensemble_path.name}; the single-train model can collapse on "
+          "regime-mismatched val periods.")
 
     # Use the full pipeline for the final model
     return run_train(df, output_dir, target_col, use_rank_target, tune_hyperparams, n_trials, n_top_features)
@@ -403,25 +416,28 @@ def run_risk(
     X_test = test_df[feature_cols]
     pred_1y_test = train_results['pred_1y_test']
 
-    # Get 3-year predictions
+    # Get 3-year predictions. If the 3y model is not available, we deliberately
+    # pass pred_3y=None — the risk scorer then drops the model_uncertainty
+    # component and re-weights the remaining components to sum to 1.
+    # We do NOT fabricate pred_3y from pred_1y here: synthesizing values from
+    # an RNG makes the "uncertainty" risk component into noise.
     if model_3y is not None:
         test_3y_idx = test_df.dropna(subset=['excess_return_3y']).index
         X_test_3y = test_df.loc[test_3y_idx, feature_cols]
         pred_3y_test = np.full(len(test_df), np.nan)
 
-        # FIX: use positional boolean mask, not .isin() on the index object
         mask = test_df.index.isin(test_3y_idx)
         pred_3y_test[mask] = model_3y.predict(X_test_3y)
 
-        # Fill missing 3y slots with NaN-safe fallback (adds noise so uncertainty ≠ 0)
-        nan_mask = np.isnan(pred_3y_test)
-        noise = np.random.normal(0, np.nanstd(pred_3y_test) * 0.1, nan_mask.sum())
-        pred_3y_test[nan_mask] = pred_1y_test[nan_mask] * 2.8 + noise
+        # For rows missing a 3y target (and so no 3y prediction available),
+        # leave them as NaN. The risk scorer handles NaN by falling back to
+        # the prediction-extremity uncertainty proxy, computed only from
+        # observed 1y predictions — no random noise.
     else:
-        # FIX: don't use pred_1y * 3 — that makes |pred_1y - pred_3y/3| = 0
-        # Instead scale with slight variation so uncertainty component has signal
-        scale = np.random.uniform(2.5, 3.5, size=len(pred_1y_test))
-        pred_3y_test = pred_1y_test * scale
+        print("\nNote: 3y model not available. model_uncertainty component "
+              "will be dropped from the risk score and remaining components "
+              "will be re-weighted to sum to 1.")
+        pred_3y_test = None
 
     # Initialize risk scorer
     risk_scorer = RiskScorer()

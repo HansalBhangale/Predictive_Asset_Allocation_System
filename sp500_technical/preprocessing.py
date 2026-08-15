@@ -37,23 +37,16 @@ def clip_outliers(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_sector_zscores(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Compute z-scores within sector x year for technical features.
+    """Compute z-scores strictly within (sector, quarter_end) — point-in-time.
 
-    Parameters
-    ----------
-    df : pd.DataFrame
-        DataFrame with 'sector', 'year', and technical feature columns
-
-    Returns
-    -------
-    pd.DataFrame
-        DataFrame with sector z-score columns added
+    Previously grouped by (sector, year), which let a Q1 row see Q4 of the
+    same year. Grouping by quarter_end ensures only same-day peers feed the
+    z-score.
     """
     df = df.copy()
 
-    if 'sector' not in df.columns or 'year' not in df.columns:
-        print("  WARNING: Missing 'sector' or 'year' columns. Skipping sector normalization.")
+    if 'sector' not in df.columns or 'quarter_end' not in df.columns:
+        print("  WARNING: Missing 'sector' or 'quarter_end' columns. Skipping sector normalization.")
         return df
 
     for col in TECH_SECTOR_NORM_COLS:
@@ -62,11 +55,10 @@ def compute_sector_zscores(df: pd.DataFrame) -> pd.DataFrame:
 
         zscore_col = f'{col}_sector_zscore'
 
-        df[zscore_col] = df.groupby(['sector', 'year'])[col].transform(
+        df[zscore_col] = df.groupby(['sector', 'quarter_end'])[col].transform(
             lambda x: (x - x.mean()) / (x.std() + 1e-8)
         )
 
-        # Clip extreme z-scores
         df[zscore_col] = df[zscore_col].clip(-5, 5)
 
     return df

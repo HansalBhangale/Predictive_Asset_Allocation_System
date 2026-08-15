@@ -248,11 +248,17 @@ def _optimize_weights_enhanced(
     sector_map: Dict[str, str] = None,
     max_sector_weight: float = MAX_SECTOR_WEIGHT,
 ) -> Optional[np.ndarray]:
-    """
-    Optimize portfolio weights using PyPortfolioOpt Max Sharpe.
-    
-    Uses final_score * 0.15 as expected annual returns to beat S&P (~10%).
-    Applies sector constraints to ensure no single sector exceeds max_sector_weight.
+    """Optimize weights with Hierarchical Risk Parity (HRP).
+
+    Why HRP, not Max-Sharpe:
+      The composite model produces a *rank* signal (test IC ≈ 0.1) — it
+      cannot estimate dollar-level expected returns. Feeding it as
+      `mu = score * 0.15` to Max-Sharpe (the prior approach) produced
+      fictional optima driven by garbage `mu`. HRP needs only the
+      covariance matrix and so doesn't lie about expected return.
+
+      After HRP we tilt toward the composite score (sqrt) so high-ranked
+      stocks still get more weight, then enforce min/max/sector caps.
     """
     try:
         import os
@@ -261,9 +267,11 @@ def _optimize_weights_enhanced(
         import warnings
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')
-            from pypfopt import EfficientFrontier
+            try:
+                from pypfopt import HRPOpt
+            except ImportError:
+                HRPOpt = None
             from pypfopt import risk_models
-            import cvxpy as cp
 
         tickers = portfolio_stocks['ticker'].tolist()
         final_scores = portfolio_stocks['final_score'].values
@@ -279,53 +287,63 @@ def _optimize_weights_enhanced(
 
         prices = prices[available]
 
-        mu = pd.Series(
-            [final_scores[tickers.index(t)] * 0.15 for t in available],
-            index=available,
-        )
-
-        S = risk_models.sample_cov(prices, frequency=252)
-
-        if np.isnan(S.values).any() or np.isinf(S.values).any():
+        if HRPOpt is None:
+            print("      WARNING: HRPOpt not available, falling back to score-based weights")
             return None
 
-        ef = EfficientFrontier(mu, S, weight_bounds=(min_weight, max_weight))
-        
-        if sector_map:
-            unique_sectors = {}
-            for t in available:
-                sector = sector_map.get(t, 'Unknown')
-                if sector not in unique_sectors:
-                    unique_sectors[sector] = []
-                unique_sectors[sector].append(t)
-            
-            for sector, sector_tickers in unique_sectors.items():
-                if len(sector_tickers) > 1:
-                    sector_indices = [available.index(t) for t in sector_tickers]
-                    
-                    def make_sector_constraint(indices):
-                        return lambda w: sum(w[i] for i in indices) <= max_sector_weight
-                    
-                    try:
-                        ef.add_constraint(make_sector_constraint(sector_indices))
-                    except:
-                        pass
-        
-        ef.max_sharpe(risk_free_rate=risk_free_rate)
-        weights = ef.clean_weights()
+        returns = prices.pct_change().dropna(how='all')
+        if returns.empty or returns.shape[0] < 30:
+            return None
 
-        weight_array = np.array([weights.get(t, 0.0) for t in tickers])
+        hrp = HRPOpt(returns=returns)
+        hrp.optimize()
+        hrp_weights = hrp.clean_weights()
+        hrp_arr = np.array([hrp_weights.get(t, 0.0) for t in available])
 
+        # Tilt toward composite score: w_i ∝ hrp_i * sqrt(score_i).
+        # sqrt softens the tilt — pure score-weighting was the old fallback.
+        score_lookup = {t: final_scores[tickers.index(t)] for t in available}
+        tilt = np.sqrt(np.maximum(np.array([score_lookup[t] for t in available]), 1e-6))
+        tilted = hrp_arr * tilt
+        if tilted.sum() <= 0:
+            return None
+        tilted = tilted / tilted.sum()
+
+        # Apply min/max-per-stock caps by clipping then renormalising.
+        tilted = np.clip(tilted, 0.0, max_weight)
+        below_min = (tilted > 0) & (tilted < min_weight)
+        tilted[below_min] = 0.0
+        if tilted.sum() <= 0:
+            return None
+        tilted = tilted / tilted.sum()
+
+        # Re-expand back to the original `tickers` ordering used downstream.
+        weight_array = np.array([
+            tilted[available.index(t)] if t in available else 0.0
+            for t in tickers
+        ])
         if weight_array.sum() <= 0:
             return None
+        weight_array = weight_array / weight_array.sum()
 
-        weight_array /= weight_array.sum()
-
-        perf = ef.portfolio_performance(risk_free_rate)
-        print(f"      PyPortfolioOpt: Return={perf[0]:.1%}, Vol={perf[1]:.1%}, Sharpe={perf[2]:.2f}")
-
+        # Sector caps on top.
         if sector_map:
-            weight_array = _apply_sector_constraints(weight_array, tickers, sector_map, max_sector_weight)
+            weight_array = _apply_sector_constraints(
+                weight_array, tickers, sector_map, max_sector_weight
+            )
+
+        # Diagnostic: estimate ex-ante vol from the sample cov for logging only.
+        try:
+            S = risk_models.sample_cov(prices, frequency=252)
+            if not (np.isnan(S.values).any() or np.isinf(S.values).any()):
+                w_av = np.array([weight_array[tickers.index(t)] for t in available])
+                if w_av.sum() > 0:
+                    w_av = w_av / w_av.sum()
+                    ex_ante_vol = float(np.sqrt(w_av @ S.values @ w_av))
+                    print(f"      HRP-tilt: ex-ante vol={ex_ante_vol:.1%} "
+                          f"(no return estimate — HRP needs none)")
+        except Exception:
+            pass
 
         return weight_array
 
@@ -333,7 +351,7 @@ def _optimize_weights_enhanced(
         print("      WARNING: PyPortfolioOpt not installed, using score-based weights")
         return None
     except Exception as e:
-        print(f"      WARNING: Optimization failed ({e}), using score-based weights")
+        print(f"      WARNING: HRP optimization failed ({e}), using score-based weights")
         return None
 
 

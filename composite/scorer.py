@@ -1,10 +1,16 @@
 """
-Composite Scorer — combines fundamental, technical, and sentiment model predictions.
+Composite Scorer — combines fundamental, technical, and (optional) sentiment.
 
-Uses IC-weighted combination based on walk-forward validation results:
-  Fundamental IC: 0.120  → weight = 0.35 (includes sentiment adjustment)
-  Technical IC:   0.185  → weight = 0.55 (includes sentiment adjustment)
-  Sentiment:                weight = 0.10 (new component)
+Default weights are IC-derived from walk-forward validation:
+  Fundamental IC ≈ 0.12 → weight 0.40
+  Technical   IC ≈ 0.19 → weight 0.60
+
+Sentiment is OFF by default. The FinBERT path runs on same-day news only
+(no historical sentiment in training), so the model has never seen this
+signal. To justify the previous 10% weight you must show that adding it
+improves OOS IC on the held-out test period — run `tools/sentiment_ab.py`
+and only then flip DEFAULT_SENTIMENT_WEIGHT on. See that script for
+methodology.
 """
 
 import pandas as pd
@@ -13,10 +19,19 @@ import os
 from typing import Dict, Optional
 
 
-# Default weights (from IC analysis + sentiment)
-DEFAULT_FUND_WEIGHT = 0.35
-DEFAULT_TECH_WEIGHT = 0.55
-DEFAULT_SENTIMENT_WEIGHT = 0.10
+# Default weights — IC-derived, post-leakage-fix walk-forward numbers:
+#   Fundamental walk-forward Test IC ≈ 0.10
+#   Technical   walk-forward Test IC ≈ 0.12
+# Ratio ≈ 0.45 / 0.55. We tilt further toward technical because:
+#   1. The fundamental single-train final-model collapses on 2020-2021 val
+#      (regime mismatch). Walk-forward IC is the stable estimate; the
+#      single-train model is unreliable.
+#   2. Technical model's top decile spread is 28% — much stronger signal.
+# Sentiment is OFF until A/B validation clears the 0.01 IC bar (see
+# tools/sentiment_ab.py).
+DEFAULT_FUND_WEIGHT      = 0.25
+DEFAULT_TECH_WEIGHT      = 0.75
+DEFAULT_SENTIMENT_WEIGHT = 0.00
 
 
 def compute_composite_scores(
@@ -64,6 +79,15 @@ def compute_composite_scores(
     tech_tickers = {str(k): v for k, v in technical_scores.items() if isinstance(k, str) and k.strip()}
     sent_tickers = {str(k): v for k, v in normalized_sentiment.items()}
 
+    # If sentiment is off (or no data), renormalise fund+tech so the
+    # composite still sums to 1 — never silently drift down to 0.9.
+    if sentiment_weight <= 0 or not sent_tickers:
+        total_ft = fund_weight + tech_weight
+        if total_ft > 0:
+            fund_weight = fund_weight / total_ft
+            tech_weight = tech_weight / total_ft
+        sentiment_weight = 0.0
+
     all_tickers = sorted(set(fund_tickers.keys()) | set(tech_tickers.keys()) | set(sent_tickers.keys()))
 
     records = []
@@ -71,7 +95,7 @@ def compute_composite_scores(
         fund = fund_tickers.get(ticker, 0.5)
         tech = tech_tickers.get(ticker, 0.5)
         sent = sent_tickers.get(ticker, 0.5)  # Default to neutral
-        
+
         composite = fund_weight * fund + tech_weight * tech + sentiment_weight * sent
         
         records.append({

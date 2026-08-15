@@ -131,7 +131,11 @@ class RiskScorer:
 
     # ------------------------------------------------------------------
     # COMPONENT 5: Valuation Risk
-    # Higher sector-relative valuation = higher risk
+    # Note: the risk scorer is allowed to consult price-derived ratios (PE,
+    # PB, EV/EBITDA) because it runs AFTER the model has produced returns
+    # and these reflect investor sentiment about how richly priced a name is.
+    # If you want a fully price-independent risk score, set
+    # `valuation_risk` weight to 0 in RISK_WEIGHTS.
     # ------------------------------------------------------------------
     def _compute_valuation_risk(self, df: pd.DataFrame) -> pd.Series:
         parts = []
@@ -166,32 +170,35 @@ class RiskScorer:
         pred_1y: np.ndarray,
         pred_3y: np.ndarray
     ) -> pd.Series:
+        """Uncertainty proxy from divergence between 1y and 3y predictions.
+
+        NaN handling: rows missing a 3y prediction (because no 3y target was
+        observed at that quarter) fall back to the prediction-extremity proxy
+        computed from observed 1y predictions only. No synthesised values.
+        """
         pred_1y = np.asarray(pred_1y, dtype=float)
         pred_3y = np.asarray(pred_3y, dtype=float)
 
-        # --- Measure 1: absolute divergence between the two horizons ---
-        # Annualise 3y pred and compare to 1y pred
         annualised_3y = pred_3y / 3.0
-        divergence = np.abs(pred_1y - annualised_3y)
+        divergence = np.abs(pred_1y - annualised_3y)  # NaN-propagates row-wise
 
-        # --- Measure 2: how extreme the 1y prediction is ---
-        # Companies far from the median predicted return are more uncertain
-        # (the model is extrapolating more)
         pred_1y_zscore = np.abs(pred_1y - np.nanmedian(pred_1y))
 
-        # Combine: use divergence only when it has variance
-        # (if pred_3y was a scaled copy of pred_1y, divergence = 0 → rely on extremity)
-        if np.std(divergence) < 1e-8:
-            # Fallback: use prediction extremity as the uncertainty proxy
+        nan_div_frac = np.isnan(divergence).mean()
+        # If divergence is mostly NaN or has near-zero variance, rely on
+        # extremity alone — better than the previous "blend in RNG" hack.
+        if nan_div_frac > 0.5 or np.nanstd(divergence) < 1e-8:
             composite = pd.Series(pred_1y_zscore, index=df.index)
         else:
-            # Blend both signals equally
             div_series = pd.Series(divergence, index=df.index)
             ext_series = pd.Series(pred_1y_zscore, index=df.index)
-            # Rank each independently then average (avoids scale mismatch)
-            composite = (
-                div_series.rank(pct=True) + ext_series.rank(pct=True)
-            ) / 2 * 100
+            # Per-row blend: where divergence is NaN, use extremity only.
+            div_rank = div_series.rank(pct=True)
+            ext_rank = ext_series.rank(pct=True)
+            composite = pd.Series(
+                np.where(div_rank.isna(), ext_rank, (div_rank + ext_rank) / 2) * 100,
+                index=df.index,
+            )
 
         return self._to_pct_rank(composite)
 
@@ -206,8 +213,16 @@ class RiskScorer:
         self,
         df: pd.DataFrame,
         pred_1y: np.ndarray,
-        pred_3y: np.ndarray
+        pred_3y: Optional[np.ndarray] = None,
     ) -> pd.DataFrame:
+        """Compute the 0-100 risk score.
+
+        If `pred_3y` is None (no 3y model trained), the model_uncertainty
+        component is dropped and the remaining five components are
+        renormalised so weights still sum to 1. This replaces the previous
+        behaviour of synthesising pred_3y from RNG noise, which made the
+        uncertainty signal meaningless.
+        """
         if not self.fitted_:
             self.fit(df, pred_1y, pred_3y)
 
@@ -216,16 +231,30 @@ class RiskScorer:
         profitability_risk = self._compute_profitability_risk(df)
         earnings_volatility= self._compute_earnings_volatility(df)
         valuation_risk     = self._compute_valuation_risk(df)
-        model_uncertainty  = self._compute_model_uncertainty(df, pred_1y, pred_3y)
+
+        weights = dict(self.weights)
+
+        if pred_3y is None:
+            # Drop model_uncertainty, renormalise remaining five components.
+            mu_weight = weights.pop('model_uncertainty', 0.0)
+            keep_sum = sum(weights.values())
+            if keep_sum > 0:
+                weights = {k: v / keep_sum for k, v in weights.items()}
+            model_uncertainty = pd.Series(np.nan, index=df.index)
+        else:
+            model_uncertainty = self._compute_model_uncertainty(df, pred_1y, pred_3y)
 
         total_risk = (
-            self.weights['leverage_risk']      * leverage_risk +
-            self.weights['liquidity_risk']     * liquidity_risk +
-            self.weights['profitability_risk'] * profitability_risk +
-            self.weights['earnings_volatility']* earnings_volatility +
-            self.weights['valuation_risk']     * valuation_risk +
-            self.weights['model_uncertainty']  * model_uncertainty
-        ).clip(0, 100)
+            weights['leverage_risk']      * leverage_risk +
+            weights['liquidity_risk']     * liquidity_risk +
+            weights['profitability_risk'] * profitability_risk +
+            weights['earnings_volatility']* earnings_volatility +
+            weights['valuation_risk']     * valuation_risk
+        )
+        if pred_3y is not None:
+            total_risk = total_risk + weights['model_uncertainty'] * model_uncertainty
+
+        total_risk = total_risk.clip(0, 100)
 
         return pd.DataFrame({
             'risk_score':          total_risk,

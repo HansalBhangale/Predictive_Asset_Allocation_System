@@ -1,3 +1,20 @@
+"""Bond Factor Scorer — RULES-BASED (not ML).
+
+Despite living in `bond_ml/`, this module is a deterministic factor scorer.
+It assigns each ETF a 0-100 score from four hand-weighted factors:
+duration, credit, momentum, yield. There is no trained model in the
+inference path.
+
+`bond_ml/train_model.py` *does* train a LightGBM bond model, but its
+output is not consumed here or by `composite/portfolio_bonds.py`. That
+script is an exploratory artifact — keep it for research, but do not
+mistake its existence for an ML-driven production path.
+
+If you want true ML for bonds, wire `train_model.py` to emit a model
+artifact and load it below. Until that's done, document this as
+rules-based in any UI / README copy.
+"""
+
 import os
 import pandas as pd
 import numpy as np
@@ -234,6 +251,12 @@ def print_scores(df_scores, macro):
 
 
 def main():
+    print("=" * 75)
+    print("  BOND SCORER — RULES-BASED (not ML)")
+    print("  Method: hand-weighted factor model "
+          "(duration 35%, credit 25%, momentum 25%, yield 15%)")
+    print("=" * 75)
+
     if not os.path.exists(FEATURES_PATH):
         print("Feature matrix not found. Run fetch_data.py first.")
         return

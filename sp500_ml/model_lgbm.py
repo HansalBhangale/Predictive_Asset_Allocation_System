@@ -60,21 +60,27 @@ class LightGBMModel:
         self.best_params_ = None
 
     def _get_default_params(self) -> Dict:
-        """Get default LightGBM parameters — balanced regularization."""
+        """Default LightGBM parameters with strong regularization.
+
+        Old defaults (num_leaves=63, n_estimators=1500, max_depth=7, min_child=30)
+        produced train_IC=0.54 with test_IC=0.12 — a 4x overfit gap. The values
+        below are sized for ~15-20k rows of noisy financial panel data.
+        """
         return {
             'objective': 'regression',
             'metric': 'rmse',
             'verbosity': -1,
             'boosting_type': 'gbdt',
-            'num_leaves': 63,
-            'learning_rate': 0.03,
-            'n_estimators': 1500,
-            'min_child_samples': 30,
-            'reg_alpha': 0.1,
-            'reg_lambda': 0.1,
-            'subsample': 0.8,
-            'colsample_bytree': 0.8,
-            'max_depth': 7,
+            'num_leaves': 31,
+            'learning_rate': 0.05,
+            'n_estimators': 500,
+            'min_child_samples': 80,
+            'reg_alpha': 1.0,
+            'reg_lambda': 1.0,
+            'subsample': 0.7,
+            'colsample_bytree': 0.7,
+            'max_depth': 5,
+            'min_gain_to_split': 0.05,
             'random_state': self.random_state,
         }
 
@@ -132,7 +138,10 @@ class LightGBMModel:
             model.fit(
                 X_train, y_train,
                 eval_set=[(X_val, y_val)],
-                callbacks=[lgb.log_evaluation(0)]
+                callbacks=[
+                    lgb.log_evaluation(0),
+                    lgb.early_stopping(stopping_rounds=50, verbose=False),
+                ],
             )
             return model.best_score_['valid_0']['rmse']
 
@@ -197,14 +206,22 @@ class LightGBMModel:
         self.model_ = lgb.LGBMRegressor(**params)
 
         callbacks = [lgb.log_evaluation(100)]
+        has_val = X_val is not None and y_val is not None
+        if has_val:
+            # Early stopping after 50 rounds without improvement.
+            # Without this, the model trains all n_estimators rounds and
+            # uses the final (overfit) snapshot — even when val RMSE peaks
+            # at iteration ~100 and degrades thereafter.
+            callbacks.append(lgb.early_stopping(stopping_rounds=50, verbose=False))
 
         self.model_.fit(
             X_train, y_train,
-            eval_set=[(X_val, y_val)] if X_val is not None and y_val is not None else None,
+            eval_set=[(X_val, y_val)] if has_val else None,
             callbacks=callbacks
         )
 
-        print(f"Model trained. Best iteration: {self.model_.best_iteration_}")
+        best_iter = getattr(self.model_, 'best_iteration_', None) or self.model_.n_estimators_
+        print(f"Model trained. Best iteration: {best_iter}")
 
         return self
 

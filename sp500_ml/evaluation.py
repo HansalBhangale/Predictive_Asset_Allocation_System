@@ -182,17 +182,23 @@ def evaluate_risk_scores(
     Dict[str, float]
         Validation metrics
     """
-    # Merge risk scores with data
-    merged = pd.concat([risk_df, df[[target_col]].reset_index(drop=True)], axis=1)
+    # Build the joint frame BEFORE dropping NaNs so risk_score, target, and
+    # volatility stay aligned. Old code dropna'd first then tried to assign
+    # df[volatility_col].values onto the shorter frame → length mismatch.
+    base_cols = [target_col]
+    if volatility_col and volatility_col in df.columns:
+        base_cols.append(volatility_col)
+
+    base = df[base_cols].reset_index(drop=True)
+    merged = pd.concat([risk_df.reset_index(drop=True), base], axis=1)
     merged = merged.dropna(subset=['risk_score', target_col])
 
     # Correlation with target return
     corr_return = merged['risk_score'].corr(merged[target_col])
 
     # Correlation with volatility (if available)
-    if volatility_col and volatility_col in df.columns:
-        merged['volatility'] = df[volatility_col].values
-        corr_vol = merged['risk_score'].corr(merged['volatility'])
+    if volatility_col and volatility_col in merged.columns:
+        corr_vol = merged['risk_score'].corr(merged[volatility_col])
     else:
         corr_vol = None
 

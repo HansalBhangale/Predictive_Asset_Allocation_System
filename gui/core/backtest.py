@@ -83,11 +83,17 @@ def fetch_bond_prices(_bond_tickers: List[str], start_date: str, end_date: str) 
         return pd.DataFrame()
 
 
+DEFAULT_COMMISSION_BPS = 5.0
+DEFAULT_SLIPPAGE_BPS   = 5.0
+
+
 def calculate_real_backtest(
     portfolio: Dict,
     daily_prices: pd.DataFrame,
     spy_daily: pd.DataFrame,
     start_date: str = '2024-01-01',
+    commission_bps: float = DEFAULT_COMMISSION_BPS,
+    slippage_bps: float = DEFAULT_SLIPPAGE_BPS,
 ) -> Dict:
     """
     Calculate real backtest using historical price data.
@@ -289,10 +295,22 @@ def calculate_real_backtest(
     # Calculate metrics
     trading_days = 252
     risk_free_rate = 0.04
-    
-    # Portfolio metrics
-    annual_return = port_daily_return.mean() * trading_days
+
+    # Transaction cost: one round-trip on day 0 (full purchase).
+    # Cost is one-way × turnover. Initial turnover = 1 (start from cash).
+    one_way_cost = (commission_bps + slippage_bps) / 10000.0
+    initial_cost = one_way_cost  # turnover = 1.0 at inception
+    # Spread the initial cost over the backtest window so we can still report
+    # an annualized number. SPY is left uncosted on purpose (it's the
+    # benchmark; the comparison should be against an investable proxy with
+    # its own cost, but reporting before-cost SPY is the standard convention).
+
+    # Portfolio metrics (net of one-time entry cost, annualised)
+    annual_return_gross = port_daily_return.mean() * trading_days
     annual_vol = port_daily_return.std() * np.sqrt(trading_days)
+    n_days = len(port_daily_return)
+    cost_drag_annualised = initial_cost * (trading_days / max(n_days, 1))
+    annual_return = annual_return_gross - cost_drag_annualised
     sharpe = (annual_return - risk_free_rate) / annual_vol if annual_vol > 0 else 0
     
     # SPY metrics
@@ -305,7 +323,7 @@ def calculate_real_backtest(
     spy_variance = np.var(spy_returns)
     beta = covariance / spy_variance if spy_variance > 0 else 1.0
     
-    # Alpha calculation
+    # Alpha calculation (uses NET return, so reported alpha is after costs)
     alpha = annual_return - (risk_free_rate + beta * (spy_annual_return - risk_free_rate))
     
     # Max Drawdown
@@ -323,6 +341,10 @@ def calculate_real_backtest(
     
     return {
         'annual_return': float(annual_return),
+        'annual_return_gross': float(annual_return_gross),
+        'cost_drag_annualised': float(cost_drag_annualised),
+        'commission_bps': float(commission_bps),
+        'slippage_bps': float(slippage_bps),
         'annual_volatility': float(annual_vol),
         'sharpe_ratio': float(sharpe),
         'alpha': float(alpha),

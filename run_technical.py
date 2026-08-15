@@ -381,11 +381,12 @@ def run_walk_forward_train(
 
     feature_cols = get_feature_columns(processed_df)
 
-    fold_results = walk_forward_cv(
+    fold_results, ensemble = walk_forward_cv(
         processed_df, feature_cols, train_target_col, target_col,
         n_splits=n_splits, gap=4,
         tune=tune_hyperparams, n_trials=n_trials,
         n_top_features=n_top_features,
+        build_ensemble=True,
     )
 
     fold_ics = [r['val_ic'] for r in fold_results]
@@ -413,10 +414,15 @@ def run_walk_forward_train(
     }
     save_metrics(wf_metrics, str(output_path / 'walk_forward_metrics.json'))
 
-    # Train final model
+    # Persist the technical ensemble for production inference.
+    ensemble_path = output_path / 'model_1y_ensemble.pkl'
+    ensemble.save(str(ensemble_path))
+
     print("\n" + "=" * 60)
-    print("TRAINING FINAL MODEL ON ALL NON-TEST DATA")
+    print("TRAINING FINAL MODEL ON ALL NON-TEST DATA (diagnostic)")
     print("=" * 60)
+    print("NOTE: For production inference prefer the ensemble at "
+          f"{ensemble_path.name}; single-train can be unstable across regimes.")
 
     return run_train(data_path, output_dir, cache_dir, target_col, use_rank_target, tune_hyperparams, n_trials, n_top_features)
 

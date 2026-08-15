@@ -134,53 +134,56 @@ def predict_investor_risk(profile_key: str, risk_model_path: str) -> float:
 
 
 def load_model_predictions(output_dir: str, model_type: str) -> dict:
-    """Load model and generate predictions for all stocks."""
+    """Load model and generate predictions for all stocks.
+
+    Prefers the walk-forward ensemble (model_1y_ensemble.pkl) when present —
+    averaging across folds is more robust than the single-train model whose
+    val window is one regime (currently 2020-2021 COVID). Falls back to the
+    single-train model if the ensemble is missing.
+    """
+    ensemble_path = Path(output_dir) / 'model_1y_ensemble.pkl'
     model_path = Path(output_dir) / 'model_1y.pkl'
     scaler_path = Path(output_dir) / 'imputer_scaler.pkl'
 
-    if not model_path.exists() or not scaler_path.exists():
-        print(f"  WARNING: Model or scaler not found in {output_dir}")
+    if not ensemble_path.exists() and (not model_path.exists() or not scaler_path.exists()):
+        print(f"  WARNING: Neither ensemble nor single-train model found in {output_dir}")
+        return {}
+
+    # Load preprocessed data (same for both paths)
+    if model_type == 'fundamental':
+        preprocessed_path = Path(output_dir).parent / 'output' / 'preprocessed_data.csv'
+    else:
+        preprocessed_path = Path(output_dir) / 'technical_features_preprocessed.csv'
+        if not preprocessed_path.exists():
+            preprocessed_path = Path(output_dir) / 'technical_features.csv'
+
+    if not preprocessed_path.exists():
+        print(f"  WARNING: Data not found at {preprocessed_path}")
         return {}
 
     try:
-        # Load model (saved as dict with 'model', 'feature_names', etc.)
-        with open(model_path, 'rb') as f:
-            model_data = pickle.load(f)
-        model = model_data['model']
-        feature_cols = model_data['feature_names']
-
-        # Load feature names from scaler (saved as numpy array of feature names)
-        with open(scaler_path, 'rb') as f:
-            scaler_feature_names = pickle.load(f)
-        if isinstance(scaler_feature_names, np.ndarray):
-            scaler_feature_names = scaler_feature_names.tolist()
-
-        # Load preprocessed data
-        if model_type == 'fundamental':
-            preprocessed_path = Path(output_dir).parent / 'output' / 'preprocessed_data.csv'
-        else:
-            # Technical model needs preprocessed data with sector z-scores
-            preprocessed_path = Path(output_dir) / 'technical_features_preprocessed.csv'
-            if not preprocessed_path.exists():
-                # Fall back to raw features and compute z-scores
-                preprocessed_path = Path(output_dir) / 'technical_features.csv'
-
-        if not preprocessed_path.exists():
-            print(f"  WARNING: Data not found at {preprocessed_path}")
-            return {}
-
         df = pd.read_csv(preprocessed_path)
-        print(f"  Loaded {model_type} data: {len(df)} rows, {len(feature_cols)} features")
 
-        # Prepare features: clip inf, fill NaN with median
-        X = df[feature_cols].copy()
-        X = X.replace([np.inf, -np.inf], np.nan)
-        for col in X.columns:
-            median_val = X[col].median()
-            X[col] = X[col].fillna(median_val)
+        if ensemble_path.exists():
+            # Production path — walk-forward ensemble
+            from sp500_ml.ensemble import WalkForwardEnsemble
+            ensemble = WalkForwardEnsemble.load(str(ensemble_path))
+            print(f"  Using ensemble ({ensemble.n_folds} folds) for {model_type}")
+            # Ensemble handles its own per-fold imputation
+            preds = ensemble.predict(df)
+        else:
+            # Fallback: single-train model
+            print(f"  Ensemble missing — falling back to single-train {model_type} model")
+            with open(model_path, 'rb') as f:
+                model_data = pickle.load(f)
+            model = model_data['model']
+            feature_cols = model_data['feature_names']
+            X = df[feature_cols].copy().replace([np.inf, -np.inf], np.nan)
+            for col in X.columns:
+                X[col] = X[col].fillna(X[col].median())
+            preds = model.predict(X)
 
-        # Generate predictions
-        preds = model.predict(X)
+        print(f"  Loaded {model_type} data: {len(df)} rows")
 
         scores = {}
         for i, ticker in enumerate(df['ticker'].values):

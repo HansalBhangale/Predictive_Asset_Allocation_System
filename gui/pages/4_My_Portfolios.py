@@ -67,7 +67,7 @@ st.set_page_config(
     page_title="PAAS | My Portfolios",
     page_icon="📁",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # Apply the shared cyberpunk theme at module level so it is in the DOM even
@@ -86,9 +86,9 @@ st.markdown(
             padding: 16px 4px 8px 4px;
         }
 
-        /* Subtle left border accent on each metric card in this page */
+        /* Amber left-rail accent on each metric card */
         .portfolio-metrics-wrapper [data-testid="stMetric"] {
-            border-left: 2px solid rgba(59, 130, 246, 0.2);
+            border-left: 2px solid rgba(255, 176, 0, 0.45) !important;
             padding-left: 10px;
         }
 
@@ -97,15 +97,18 @@ st.markdown(
             margin: 10px 0 14px 0;
         }
 
-        /* Holdings label */
+        /* Holdings label — terminal style */
         .holdings-label {
-            color: #94A3B8;
-            font-size: 0.80rem;
+            color: #FFB000;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.74rem;
             text-transform: uppercase;
-            letter-spacing: 1.4px;
-            font-weight: 600;
+            letter-spacing: 2.5px;
+            font-weight: 700;
             margin: 14px 0 4px 0;
+            text-shadow: 0 0 8px rgba(255,176,0,0.35);
         }
+        .holdings-label::before { content: '▌ '; color: #00FF66; }
 
         /* Action button row spacing */
         .action-row {
@@ -124,19 +127,19 @@ st.markdown(
 
 
 def _risk_color(category: str) -> str:
-    """Return a theme colour that matches the risk category."""
+    """Return a terminal palette colour matching the risk category."""
     cat = (category or "").lower()
     if "ultra" in cat:
-        return "#3B82F6"
+        return "#00E5FF"      # cyan
     if "conservative" in cat:
-        return "#3B82F6"
+        return "#00FF66"      # green
     if "moderate" in cat:
-        return "#6366F1"
+        return "#FFB000"      # amber
     if "growth" in cat:
-        return "#F59E0B"
+        return "#FFB000"      # amber
     if "aggressive" in cat:
-        return "#EF4444"
-    return "#3B82F6"
+        return "#FF3366"      # red
+    return "#FFB000"
 
 
 def _fmt_datetime(value) -> str:
@@ -161,37 +164,51 @@ def _fmt_datetime(value) -> str:
 
 
 def _render_sidebar() -> None:
-    """Render the authenticated user's navigation sidebar."""
+    """Render the authenticated user's navigation sidebar (terminal style)."""
     with st.sidebar:
-        uname = st.session_state.get('user_name', 'User')
+        st.markdown('<div class="sidebar-header">◆ PAAS</div>', unsafe_allow_html=True)
+        st.markdown(
+            "<p style='color:#7A7A7A;font-family:JetBrains Mono;font-size:0.62rem;"
+            "letter-spacing:2px;text-transform:uppercase;margin:0 0 0.8rem;'>"
+            "&gt; portfolios.term</p>",
+            unsafe_allow_html=True,
+        )
+        st.markdown("---")
+
+        uname = st.session_state.get('user_name', 'USER')
         uemail = st.session_state.get('user_email', '')
         st.markdown(
             f"""<div style="
-                background: rgba(59,130,246,0.06);
-                border: 1px solid rgba(59,130,246,0.12);
-                border-radius: 10px;
-                padding: 12px 14px;
-                margin-bottom: 0.6rem;
+                background: rgba(255,176,0,0.06);
+                border: 1px solid rgba(255,176,0,0.25);
+                border-left: 3px solid #FFB000;
+                padding: 9px 12px;
+                margin-bottom: 0.7rem;
+                font-family: 'JetBrains Mono', monospace;
             ">
-                <div style="color:#E2E8F0;font-size:0.92rem;font-weight:600;">👤 {uname}</div>
-                <div style="color:#94A3B8;font-size:0.75rem;margin-top:2px;">{uemail}</div>
+                <div style="color:#7A7A7A;font-size:0.6rem;letter-spacing:2px;
+                            text-transform:uppercase;margin-bottom:3px;">// auth</div>
+                <div style="color:#FFB000;font-size:0.86rem;font-weight:700;
+                            letter-spacing:1px;">{uname.upper()}</div>
+                <div style="color:#7A7A7A;font-size:0.65rem;margin-top:2px;
+                            letter-spacing:0.8px;">{uemail}</div>
             </div>""",
             unsafe_allow_html=True,
         )
-        st.divider()
+        st.markdown("---")
 
         st.page_link(
             "pages/3_Create_Portfolio.py",
-            label="📊  Create Portfolio",
+            label="▶  NEW PORTFOLIO",
         )
         st.page_link(
             "pages/4_My_Portfolios.py",
-            label="📁  My Portfolios",
+            label="▶  MY PORTFOLIOS",
         )
 
-        st.divider()
+        st.markdown("---")
 
-        if st.button("🚪 Sign Out", use_container_width=True):
+        if st.button("◆  TERMINATE SESSION", use_container_width=True):
             for key in [
                 "user_id",
                 "user_email",

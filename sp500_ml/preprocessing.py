@@ -74,9 +74,9 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         df['earnings_quality'] = df['operating_cash_flow'] / df['net_income'].replace(0, np.nan)
         df['earnings_quality'] = df['earnings_quality'].clip(-10, 10)
 
-    # Log market cap
-    if 'market_cap' in df.columns:
-        df['log_market_cap'] = np.log1p(df['market_cap'])
+    # Note: log_market_cap removed — price-derived, leakage risk. The
+    # allow-list in features.get_feature_columns already filters it, but we
+    # don't emit it in the first place.
 
     # Net debt
     if 'total_debt' in df.columns and 'cash_and_equivalents' in df.columns:
@@ -101,10 +101,11 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
             df['total_assets'].replace(0, np.nan)
         )
 
-    # FCF yield (using market cap)
-    if 'free_cash_flow' in df.columns and 'market_cap' in df.columns:
-        df['fcf_yield'] = df['free_cash_flow'] / df['market_cap'].replace(0, np.nan)
-        df['fcf_yield'] = df['fcf_yield'].clip(-0.5, 0.5)
+    # Note: fcf_yield removed — uses market_cap, which is price-derived.
+    # If you want a price-independent profitability ratio, use FCF / total_assets.
+    if 'free_cash_flow' in df.columns and 'total_assets' in df.columns:
+        df['fcf_to_assets'] = df['free_cash_flow'] / df['total_assets'].replace(0, np.nan)
+        df['fcf_to_assets'] = df['fcf_to_assets'].clip(-0.5, 0.5)
 
     return df
 
@@ -152,22 +153,25 @@ def compute_rolling_volatility(df: pd.DataFrame, window: int = 8) -> pd.DataFram
 
 
 def compute_sector_zscores(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Compute z-scores within sector x quarter for specified columns.
-    Maps sub_industry to GICS sector first for stable normalization.
+    """Compute z-scores strictly within sector x quarter_end.
+
+    Previous version grouped by (gics_sector, year) which let a Q1 row see
+    the same year's Q4 cross-section — a within-year lookahead. Grouping
+    by quarter_end makes the z-score strictly point-in-time: the only data
+    used to z-score a row is the cross-section of peers reporting on the
+    same filing date.
     """
     df = df.copy()
 
     # Map sub_industry to GICS sector
     df['gics_sector'] = df['sub_industry'].apply(map_to_gics_sector)
 
-    # Compute z-scores within sector x quarter
+    # Compute z-scores within sector x quarter_end (true point-in-time).
     for col in SECTOR_NORMALIZE_COLS:
         if col in df.columns:
             zscore_col = f'{col}_sector_zscore'
 
-            # Group by sector and year (not quarter for more stable estimates)
-            df[zscore_col] = df.groupby(['gics_sector', 'year'])[col].transform(
+            df[zscore_col] = df.groupby(['gics_sector', 'quarter_end'])[col].transform(
                 lambda x: (x - x.mean()) / (x.std() + 1e-8)
             )
 

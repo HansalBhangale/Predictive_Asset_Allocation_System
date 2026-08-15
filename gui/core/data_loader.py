@@ -47,13 +47,23 @@ def get_risk_model_path() -> Path:
 
 
 def get_fundamental_model_path() -> Path:
-    """Get path to fundamental ML model."""
+    """Path to single-train fundamental model (diagnostic fallback)."""
     return get_base_path() / "output" / "model_1y.pkl"
 
 
 def get_technical_model_path() -> Path:
-    """Get path to technical ML model."""
+    """Path to single-train technical model (diagnostic fallback)."""
     return get_base_path() / "output_technical" / "model_1y.pkl"
+
+
+def get_fundamental_ensemble_path() -> Path:
+    """Path to walk-forward fundamental ensemble (preferred for inference)."""
+    return get_base_path() / "output" / "model_1y_ensemble.pkl"
+
+
+def get_technical_ensemble_path() -> Path:
+    """Path to walk-forward technical ensemble (preferred for inference)."""
+    return get_base_path() / "output_technical" / "model_1y_ensemble.pkl"
 
 
 def get_fundamental_data_path() -> Path:
@@ -117,55 +127,62 @@ def load_risk_model() -> Tuple[Optional[object], Optional[list]]:
 
 
 @st.cache_resource
-def load_fundamental_model() -> Tuple[Optional[object], Optional[list], pd.DataFrame]:
-    """
-    Load the fundamental analysis ML model and data.
+def _load_model_preferring_ensemble(
+    ensemble_path: Path,
+    single_path: Path,
+) -> Tuple[Optional[object], Optional[list]]:
+    """Load the walk-forward ensemble if present; else the single-train model.
 
-    Returns
-    -------
-    Tuple[model, feature_names, dataframe]
+    Returns (predictor, feature_names). `predictor` exposes a `.predict(df)`
+    method either way — `WalkForwardEnsemble` handles its own per-fold
+    imputation; the single-train LGBM does not, so callers must impute
+    themselves in the fallback path.
     """
-    model_path = get_fundamental_model_path()
-    data_path = get_fundamental_data_path()
+    if ensemble_path.exists():
+        try:
+            from sp500_ml.ensemble import WalkForwardEnsemble
+            ens = WalkForwardEnsemble.load(str(ensemble_path))
+            return ens, ens.feature_names_
+        except Exception as e:
+            st.warning(f"Ensemble load failed ({e}); falling back to single-train model.")
 
     try:
-        with open(model_path, "rb") as f:
+        with open(single_path, "rb") as f:
             model_data = pickle.load(f)
-        model = model_data.get("model")
-        feature_names = model_data.get("feature_names", [])
-
-        df = pd.read_csv(data_path)
-
-        return model, feature_names, df
+        return model_data.get("model"), model_data.get("feature_names", [])
     except Exception as e:
-        st.error(f"Failed to load fundamental model: {e}")
-        return None, [], pd.DataFrame()
+        st.error(f"Failed to load model from {single_path}: {e}")
+        return None, []
+
+
+@st.cache_resource
+def load_fundamental_model() -> Tuple[Optional[object], Optional[list], pd.DataFrame]:
+    """Load fundamental predictor (ensemble preferred) and the panel data."""
+    predictor, feature_names = _load_model_preferring_ensemble(
+        get_fundamental_ensemble_path(),
+        get_fundamental_model_path(),
+    )
+    try:
+        df = pd.read_csv(get_fundamental_data_path())
+    except Exception as e:
+        st.error(f"Failed to load fundamental data: {e}")
+        df = pd.DataFrame()
+    return predictor, feature_names, df
 
 
 @st.cache_resource
 def load_technical_model() -> Tuple[Optional[object], Optional[list], pd.DataFrame]:
-    """
-    Load the technical analysis ML model and data.
-
-    Returns
-    -------
-    Tuple[model, feature_names, dataframe]
-    """
-    model_path = get_technical_model_path()
-    data_path = get_technical_data_path()
-
+    """Load technical predictor (ensemble preferred) and the panel data."""
+    predictor, feature_names = _load_model_preferring_ensemble(
+        get_technical_ensemble_path(),
+        get_technical_model_path(),
+    )
     try:
-        with open(model_path, "rb") as f:
-            model_data = pickle.load(f)
-        model = model_data.get("model")
-        feature_names = model_data.get("feature_names", [])
-
-        df = pd.read_csv(data_path)
-
-        return model, feature_names, df
+        df = pd.read_csv(get_technical_data_path())
     except Exception as e:
-        st.error(f"Failed to load technical model: {e}")
-        return None, [], pd.DataFrame()
+        st.error(f"Failed to load technical data: {e}")
+        df = pd.DataFrame()
+    return predictor, feature_names, df
 
 
 @st.cache_data
@@ -260,17 +277,20 @@ def predict_stock_scores(
     Dict[str, float]
         {ticker: score}
     """
-    if not model or not feature_names:
+    if model is None or not feature_names:
         return {}
 
     try:
-        # Prepare features
-        X = df[feature_names].copy()
-        X = X.replace([np.inf, -np.inf], np.nan)
-        X = X.fillna(X.median())
-
-        # Predict
-        preds = model.predict(X)
+        # WalkForwardEnsemble.predict accepts the raw df (it imputes per fold).
+        # The single-train LGBM does not — we impute its features here.
+        from sp500_ml.ensemble import WalkForwardEnsemble
+        if isinstance(model, WalkForwardEnsemble):
+            preds = model.predict(df)
+        else:
+            X = df[feature_names].copy()
+            X = X.replace([np.inf, -np.inf], np.nan)
+            X = X.fillna(X.median())
+            preds = model.predict(X)
 
         # Map to ticker
         scores = dict(zip(df["ticker"].values, preds.astype(float)))

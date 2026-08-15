@@ -253,6 +253,66 @@ EXCLUDE_COLS = [
 ]
 
 # =============================================================================
+# Price-derived columns to FORBID as features (target leakage risk).
+# These either contain price information directly or are derived from price.
+# The model must not see them, because (a) they correlate with the current
+# price level which feeds into fwd_return_*, and (b) for production we want
+# the model to score from fundamentals alone.
+# =============================================================================
+
+PRICE_DERIVED_COLS = [
+    'stock_price', 'avg_daily_volume',
+    'market_cap', 'log_market_cap',
+    'enterprise_value',
+    'pe_ratio', 'pb_ratio', 'ps_ratio', 'ev_ebitda',
+    'pe_ratio_sector_zscore', 'pb_ratio_sector_zscore',
+    'ev_ebitda_sector_zscore',
+    'fcf_yield',
+    'return_volatility',
+]
+
+# =============================================================================
+# ALLOW-LIST of base feature columns the model is permitted to see.
+# Anything not here (or derived via lag_ / _sector_zscore / _momentum from
+# something here) is dropped. This is the production-grade replacement for
+# the deny-list approach.
+#
+# All columns are point-in-time fundamentals reported through SEC filings.
+# No price, no market cap, no valuation multiples involving price.
+# =============================================================================
+
+ALLOWED_BASE_FEATURES = [
+    # Balance sheet
+    'total_assets', 'total_liabilities', 'stockholders_equity',
+    'current_assets', 'current_liabilities', 'short_term_debt',
+    'long_term_debt', 'total_debt', 'cash_and_equivalents',
+    # Income statement
+    'revenue', 'cost_of_revenue', 'gross_profit', 'operating_income',
+    'net_income', 'ebit', 'ebitda', 'interest_expense',
+    'depreciation_amortization', 'shares_outstanding',
+    # Cash flow
+    'operating_cash_flow', 'investing_cash_flow', 'financing_cash_flow',
+    'capital_expenditures', 'free_cash_flow',
+    # Profitability ratios
+    'gross_margin', 'operating_margin', 'net_margin', 'roa', 'roe',
+    # Liquidity / leverage
+    'debt_to_equity', 'current_ratio', 'cash_ratio',
+    # Growth
+    'revenue_qoq_growth', 'revenue_yoy_growth', 'net_income_yoy_growth',
+    'operating_income_yoy_growth', 'total_assets_yoy_growth',
+    # TTM
+    'net_income_ttm', 'revenue_ttm', 'ebitda_ttm',
+    # Engineered (non-price)
+    'asset_turnover', 'interest_coverage', 'cash_to_debt',
+    'earnings_quality', 'net_debt', 'leverage_ratio',
+    'capex_to_revenue', 'working_capital_ratio',
+    # Volatility from fundamentals (NOT from stock_price)
+    'revenue_growth_vol', 'net_income_vol', 'operating_margin_vol',
+    # Replacement for the price-tainted fcf_yield
+    'fcf_to_assets',
+]
+
+# =============================================================================
 # Outlier Clipping Bounds
 # =============================================================================
 
@@ -334,19 +394,24 @@ TIME_SPLIT = {
 # LightGBM Hyperparameters (base config, tuned by Optuna)
 # =============================================================================
 
+# Lower-capacity defaults to reduce overfit.
+# Old defaults trained train_IC=0.54 / test_IC=0.12 (4x overfit).
+# These are conservative for ~18k rows of noisy financial panel data.
 LGBM_BASE_PARAMS = {
     'objective': 'regression',
     'metric': 'rmse',
     'verbosity': -1,
     'boosting_type': 'gbdt',
-    'num_leaves': 63,
-    'learning_rate': 0.03,
-    'n_estimators': 1500,
-    'min_child_samples': 30,
-    'reg_alpha': 0.1,
-    'reg_lambda': 0.1,
-    'subsample': 0.8,
-    'colsample_bytree': 0.8,
+    'num_leaves': 31,
+    'learning_rate': 0.05,
+    'n_estimators': 500,
+    'min_child_samples': 80,
+    'reg_alpha': 1.0,
+    'reg_lambda': 1.0,
+    'subsample': 0.7,
+    'colsample_bytree': 0.7,
+    'max_depth': 5,
+    'min_gain_to_split': 0.05,
     'random_state': 42,
 }
 

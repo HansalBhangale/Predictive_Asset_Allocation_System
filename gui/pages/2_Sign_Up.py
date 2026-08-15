@@ -1,8 +1,9 @@
 """
-PAAS — Sign Up Page
+PAAS — Sign Up Page  (Bloomberg Terminal Edition)
+==================================================
 
-Professional fintech themed registration page.
-The entire centred block-container is styled as a single glass card.
+Terminal registration shell. Boot lines, amber prompts, blinking cursor,
+strength meter as a CRT bar, live validation hints in monospaced log style.
 """
 
 import re
@@ -15,7 +16,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  STUB CLASSES
-#  Must be defined BEFORE any import that could trigger model unpickling.
 # ═══════════════════════════════════════════════════════════════════════════
 
 
@@ -36,14 +36,14 @@ from gui.database import register_user
 from gui.styles import get_custom_css
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  PAGE CONFIG  ── must be the very first Streamlit call
+#  PAGE CONFIG
 # ═══════════════════════════════════════════════════════════════════════════
 
 st.set_page_config(
-    page_title="PAAS | Sign Up",
-    page_icon="🚀",
+    page_title="PAAS // REGISTER",
+    page_icon="◆",
     layout="centered",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
@@ -60,244 +60,228 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 
 AUTH_CSS = """
 <style>
-footer, #MainMenu { visibility: hidden !important; }
-header { background: transparent !important; box-shadow: none !important; }
-[data-testid="stSidebarNav"] { display: none !important; }
-
-/* ══════════════════════════════════════════
-   BACKGROUND
-══════════════════════════════════════════ */
-
-.stApp {
-    background-image:
-        radial-gradient(ellipse 600px 500px at 80% 10%,
-            rgba(99,102,241,0.07) 0%, transparent 60%),
-        radial-gradient(ellipse 700px 600px at 15% 90%,
-            rgba(59,130,246,0.08) 0%, transparent 60%) !important;
-}
-
-
-/* ══════════════════════════════════════════
-   GLASS CARD  (= the centred block container)
-══════════════════════════════════════════ */
-
 [data-testid="stMainBlockContainer"] {
-    position: relative !important;
-    z-index: 2 !important;
-    background: rgba(15, 23, 42, 0.92) !important;
-    backdrop-filter: blur(20px) !important;
-    -webkit-backdrop-filter: blur(20px) !important;
-    border: 1px solid rgba(255, 255, 255, 0.06) !important;
-    border-radius: 20px !important;
-    padding: 2.5rem 2.5rem 2rem !important;
-    max-width: 460px !important;
-    margin: 2.5rem auto 2rem !important;
+    max-width: 540px !important;
+    margin: 1.5rem auto 2rem !important;
+    padding: 0 !important;
+    background: transparent !important;
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   TERMINAL FRAME
+════════════════════════════════════════════════════════════════════ */
+.auth-frame {
+    position: relative;
+    border: 1px solid var(--amber);
+    background:
+        repeating-linear-gradient(90deg,
+            rgba(255,176,0,0.025) 0,
+            rgba(255,176,0,0.025) 1px,
+            transparent 1px, transparent 48px),
+        rgba(0,0,0,0.96);
+    border-radius: 2px;
+    padding: 36px 34px 26px;
     box-shadow:
-        0 20px 50px rgba(0, 0, 0, 0.5),
-        inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
-    overflow: visible !important;
+        0 0 0 1px rgba(255,176,0,0.18),
+        0 0 60px rgba(255,176,0,0.10),
+        inset 0 0 80px rgba(255,176,0,0.04);
+    animation: fadeUp 0.6s cubic-bezier(.2,.7,.2,1) both;
 }
-
-/* Top accent line */
-[data-testid="stMainBlockContainer"]::before {
-    content: '';
+.auth-frame::before {
+    content: '◆  PAAS · REGISTRATION_TERMINAL  ◆';
     position: absolute;
-    top: 0; left: 10%; right: 10%;
-    height: 1px;
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgba(99,102,241,0.4),
-        rgba(59,130,246,0.4),
-        transparent
-    );
-    border-radius: 100px;
-    pointer-events: none;
+    top: -10px; left: 18px;
+    background: #000;
+    padding: 0 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 3px;
+    color: var(--amber);
+    text-shadow: 0 0 10px rgba(255,176,0,0.5);
+}
+.auth-frame::after {
+    content: 'SESSION /n8e3f1';
+    position: absolute;
+    top: -10px; right: 20px;
+    background: #000;
+    padding: 0 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 2.5px;
+    color: var(--green);
 }
 
+/* ════════════════════════════════════════════════════════════════════
+   HEADER BLOCK
+════════════════════════════════════════════════════════════════════ */
+.auth-cmd {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem;
+    letter-spacing: 1.5px;
+    margin: 0 0 8px;
+}
+.auth-cmd .prompt { color: var(--cyan); }
+.auth-cmd .cmd    { color: var(--green); text-shadow: 0 0 6px rgba(0,255,102,0.3); }
 
-/* ══════════════════════════════════════════
-   FORM INPUTS
-══════════════════════════════════════════ */
+.auth-log {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    margin: 0 0 6px;
+    opacity: 0;
+    animation: fadeUp 0.4s ease forwards;
+}
+.auth-log:nth-of-type(1) { animation-delay: 0.15s; }
+.auth-log:nth-of-type(2) { animation-delay: 0.30s; }
+.auth-log:nth-of-type(3) { animation-delay: 0.45s; }
+.auth-log .ok { color: var(--green); }
+.auth-log .dim { color: var(--text-dim); }
 
-.stTextInput > div > div > input {
-    background: rgba(30, 41, 59, 0.6) !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 10px !important;
-    color: #E2E8F0 !important;
-    padding: 12px 16px !important;
-    font-size: 0.92rem !important;
-    font-family: 'Outfit', sans-serif !important;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+.auth-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.65rem;
+    font-weight: 800;
+    color: var(--amber);
+    text-transform: uppercase;
+    letter-spacing: 4px;
+    margin: 18px 0 4px;
+    text-shadow: 0 0 18px rgba(255,176,0,0.45);
+    animation: fadeUp 0.6s ease 0.5s both;
 }
-.stTextInput > div > div > input:focus {
-    border-color: rgba(59,130,246,0.45) !important;
-    box-shadow: 0 0 0 3px rgba(59,130,246,0.08) !important;
-    outline: none !important;
+.auth-subtitle {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    letter-spacing: 1.5px;
+    margin: 0 0 22px;
+    animation: fadeUp 0.6s ease 0.6s both;
 }
-.stTextInput > div > div > input::placeholder {
-    color: rgba(148, 163, 184, 0.4) !important;
+.auth-subtitle .cursor {
+    display: inline-block;
+    width: 8px; height: 0.95em;
+    background: var(--amber);
+    vertical-align: text-bottom;
+    margin-left: 4px;
+    animation: blink 1s steps(2) infinite;
+    box-shadow: 0 0 10px var(--amber);
 }
-.stTextInput > label {
-    color: #94A3B8 !important;
-    font-size: 0.76rem !important;
-    font-weight: 600 !important;
-    letter-spacing: 0.8px !important;
+
+/* ════════════════════════════════════════════════════════════════════
+   INPUT LABELS
+════════════════════════════════════════════════════════════════════ */
+.auth-frame .stTextInput > label {
+    color: var(--green) !important;
+    font-family: 'JetBrains Mono', monospace !important;
+    font-size: 0.68rem !important;
+    letter-spacing: 2.5px !important;
     text-transform: uppercase !important;
-    margin-bottom: 4px !important;
+}
+.auth-frame .stTextInput > label::before {
+    content: '> ';
+    color: var(--cyan);
+    margin-right: 2px;
 }
 
-/* Validation-state borders */
-.input-ok  .stTextInput > div > div > input {
-    border-color: rgba(16, 185, 129, 0.4) !important;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.06) !important;
-}
-.input-err .stTextInput > div > div > input {
-    border-color: rgba(239, 68, 68, 0.4) !important;
-    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.06) !important;
-}
-
-
-/* ══════════════════════════════════════════
+/* ════════════════════════════════════════════════════════════════════
    PASSWORD STRENGTH METER
-══════════════════════════════════════════ */
-
+════════════════════════════════════════════════════════════════════ */
 .pw-meter-wrap {
-    margin-top: 6px;
-    margin-bottom: 2px;
+    margin: 8px 0 2px;
+    font-family: 'JetBrains Mono', monospace;
 }
 .pw-meter-bar {
-    height: 3px;
-    border-radius: 100px;
-    transition: width 0.3s ease, background 0.3s ease;
+    height: 4px;
+    transition: width 0.3s ease, background 0.3s ease, box-shadow 0.3s ease;
+}
+.pw-meter-bg {
+    background: rgba(255,176,0,0.08);
+    border: 1px solid rgba(255,176,0,0.15);
+    height: 6px; overflow: hidden;
 }
 .pw-meter-label {
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.6px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 2.5px;
     margin-top: 4px;
+    text-transform: uppercase;
 }
 
-
-/* ══════════════════════════════════════════
-   FORM SUBMIT BUTTON
-══════════════════════════════════════════ */
-
-.stFormSubmitButton > button {
-    width: 100% !important;
-    background: #3B82F6 !important;
-    color: #fff !important;
-    border: none !important;
-    padding: 12px 24px !important;
-    border-radius: 10px !important;
-    font-weight: 600 !important;
-    font-size: 0.9rem !important;
-    letter-spacing: 0.5px !important;
-    box-shadow: 0 2px 10px rgba(59,130,246,0.25) !important;
-    margin-top: 0.5rem !important;
-    transition: all 0.2s ease !important;
+/* ════════════════════════════════════════════════════════════════════
+   VALIDATION HINTS
+════════════════════════════════════════════════════════════════════ */
+.hint-ok, .hint-err, .hint-neu {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    margin-top: 3px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
 }
-.stFormSubmitButton > button:hover {
-    background: #60A5FA !important;
-    box-shadow: 0 4px 16px rgba(59,130,246,0.35) !important;
-    transform: translateY(-1px) !important;
-}
-.stFormSubmitButton > button:active {
-    transform: translateY(0) !important;
-}
+.hint-ok  { color: var(--green); text-shadow: 0 0 6px rgba(0,255,102,0.4); }
+.hint-err { color: var(--red);   text-shadow: 0 0 6px rgba(255,51,102,0.4); }
+.hint-neu { color: var(--text-dim); }
 
-
-/* ══════════════════════════════════════════
-   SECONDARY NAV BUTTON  (→ Sign In)
-══════════════════════════════════════════ */
-
-.nav-btn .stButton > button {
-    background: transparent !important;
-    border: 1.5px solid rgba(99,102,241,0.25) !important;
-    color: #818CF8 !important;
-    box-shadow: none !important;
-    font-size: 0.85rem !important;
-    font-weight: 600 !important;
-    letter-spacing: 0.3px !important;
-    padding: 10px 20px !important;
-    border-radius: 10px !important;
-    text-transform: none !important;
-    transition: all 0.2s ease !important;
-}
-.nav-btn .stButton > button:hover {
-    background: rgba(99,102,241,0.06) !important;
-    border-color: rgba(99,102,241,0.45) !important;
-    transform: translateY(-1px) !important;
-}
-
-
-/* ══════════════════════════════════════════
-   ALERT OVERRIDES
-══════════════════════════════════════════ */
-
-[data-testid="stAlert"] {
-    border-radius: 10px !important;
-    font-size: 0.88rem !important;
-}
-
-
-/* ══════════════════════════════════════════
-   INLINE VALIDATION HINTS
-══════════════════════════════════════════ */
-
-.hint-ok  { color: #10B981; font-size: 0.73rem; margin-top: 3px; font-weight: 600; }
-.hint-err { color: #EF4444; font-size: 0.73rem; margin-top: 3px; font-weight: 600; }
-.hint-neu { color: #94A3B8; font-size: 0.73rem; margin-top: 3px; }
-
-
-/* ══════════════════════════════════════════
-   DIVIDER
-══════════════════════════════════════════ */
-
-.auth-divider {
-    height: 1px;
-    background: linear-gradient(
-        90deg, transparent, rgba(255,255,255,0.06), transparent
-    );
-    margin: 1.4rem 0 1.2rem;
-}
-
-
-/* ══════════════════════════════════════════
-   FEATURE CHECKLIST
-══════════════════════════════════════════ */
-
+/* ════════════════════════════════════════════════════════════════════
+   FEATURE TEASER LIST
+════════════════════════════════════════════════════════════════════ */
 .feature-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin: 1rem 0 0.4rem;
+    display: flex; flex-direction: column;
+    gap: 4px;
+    margin: 4px 0 16px;
+    padding: 10px 12px;
+    border: 1px dashed rgba(255,176,0,0.18);
+    border-radius: 2px;
+    background: rgba(255,176,0,0.025);
 }
 .feature-item {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    font-size: 0.8rem;
-    color: #94A3B8;
+    display: flex; align-items: center; gap: 9px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.74rem;
+    color: var(--text-dim);
+    letter-spacing: 0.8px;
 }
 .feature-item .check {
-    color: #10B981;
-    font-size: 0.72rem;
-    flex-shrink: 0;
+    color: var(--green);
+    font-size: 0.85rem;
+    text-shadow: 0 0 6px rgba(0,255,102,0.4);
 }
 
-
-/* ══════════════════════════════════════════
-   ANIMATIONS
-══════════════════════════════════════════ */
-
-@keyframes fadeUp {
-    from { opacity: 0; transform: translateY(16px); }
-    to   { opacity: 1; transform: translateY(0); }
+/* ════════════════════════════════════════════════════════════════════
+   META FOOTER
+════════════════════════════════════════════════════════════════════ */
+.auth-meta {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border: 1px dashed rgba(255,176,0,0.18);
+    border-radius: 2px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 1.5px;
+    color: var(--text-dim);
+    display: flex; justify-content: space-between;
+    text-transform: uppercase;
 }
-.anim-fade-up {
-    animation: fadeUp 0.4s ease-out both;
+.auth-meta .ok { color: var(--green); }
+
+.auth-footer-text {
+    text-align: center;
+    color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 1.5px;
+    margin: 22px 0 10px;
+    text-transform: uppercase;
 }
+.auth-brand {
+    text-align: center;
+    color: var(--text-dimmer);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-top: 18px;
+}
+.auth-brand .amb { color: var(--amber); }
 </style>
 """
 
@@ -309,23 +293,26 @@ st.markdown(AUTH_CSS, unsafe_allow_html=True)
 # ═══════════════════════════════════════════════════════════════════════════
 
 with st.sidebar:
+    st.markdown('<div class="sidebar-header">◆ PAAS</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="sidebar-header">📊 PAAS</div>',
+        "<p style='color:#7A7A7A;font-family:JetBrains Mono;font-size:0.62rem;"
+        "letter-spacing:2px;text-transform:uppercase;margin:0 0 0.8rem;'>"
+        "&gt; register.term</p>",
         unsafe_allow_html=True,
     )
     st.markdown("---")
-    st.page_link("app.py", label="🏠  Home")
-    st.page_link("pages/1_Sign_In.py", label="🔐  Sign In")
-    st.page_link("pages/2_Sign_Up.py", label="🚀  Sign Up")
+    st.page_link("app.py", label="◆  HOME")
+    st.page_link("pages/1_Sign_In.py", label="▶  SIGN IN")
+    st.page_link("pages/2_Sign_Up.py", label="▶  SIGN UP")
 
     if st.session_state.get("user_id"):
         st.markdown("---")
         create_page = Path(__file__).parent / "3_Create_Portfolio.py"
         my_page = Path(__file__).parent / "4_My_Portfolios.py"
         if create_page.exists():
-            st.page_link("pages/3_Create_Portfolio.py", label="📊  Create Portfolio")
+            st.page_link("pages/3_Create_Portfolio.py", label="▶  CREATE PORTFOLIO")
         if my_page.exists():
-            st.page_link("pages/4_My_Portfolios.py", label="💼  My Portfolios")
+            st.page_link("pages/4_My_Portfolios.py", label="▶  MY PORTFOLIOS")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -340,17 +327,9 @@ def _valid_email(value: str) -> bool:
 
 
 def _password_strength(pw: str) -> tuple[int, str, str]:
-    """
-    Return (score 0-4, label, hex colour) for a password.
-
-    Score breakdown:
-      +1  length >= 8
-      +1  contains a digit
-      +1  contains a lowercase letter
-      +1  contains an uppercase letter or symbol
-    """
+    """Score 0-4, label, hex color (terminal palette)."""
     if not pw:
-        return 0, "", "#94A3B8"
+        return 0, "", "#7A7A7A"
 
     score = 0
     if len(pw) >= 8:
@@ -362,61 +341,60 @@ def _password_strength(pw: str) -> tuple[int, str, str]:
     if re.search(r"[A-Z!@#$%^&*()_+\-=\[\]{};':\"\\|,.<>\/?]", pw):
         score += 1
 
-    labels = ["", "Weak", "Fair", "Good", "Strong"]
-    colours = ["#94A3B8", "#EF4444", "#F59E0B", "#3B82F6", "#10B981"]
+    labels = ["", "[ WEAK ]", "[ FAIR ]", "[ GOOD ]", "[ STRONG ]"]
+    colours = ["#7A7A7A", "#FF3366", "#FFB000", "#00E5FF", "#00FF66"]
     return score, labels[score], colours[score]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  CARD HEADER — branding
+#  AUTH FRAME OPEN
 # ═══════════════════════════════════════════════════════════════════════════
 
+st.markdown('<div class="auth-frame">', unsafe_allow_html=True)
+
 st.markdown(
-    '<div class="anim-fade-up" style="text-align:center;margin-bottom:1.4rem;">'
-    '<div style="display:inline-flex;align-items:center;justify-content:center;'
-    "width:56px;height:56px;border-radius:14px;"
-    "background:#6366F1;"
-    "box-shadow:0 4px 16px rgba(99,102,241,0.3);"
-    'font-size:1.5rem;margin-bottom:0.8rem;">🚀</div>'
-    '<div style="font-size:0.62rem;font-weight:600;letter-spacing:3px;'
-    "text-transform:uppercase;color:#818CF8;"
-    'margin-bottom:1rem;">'
-    "Predictive Asset Allocation System</div>"
-    '<h1 style="font-size:1.5rem;font-weight:800;color:#E2E8F0;'
-    'letter-spacing:-0.3px;margin:0 0 0.3rem;">Create your account</h1>'
-    '<p style="font-size:0.85rem;color:#94A3B8;margin:0;line-height:1.5;">'
-    "Get your AI-powered portfolio in under 2 minutes</p>"
-    "</div>",
+    """
+<div class="auth-cmd">
+    <span class="prompt">paas@register:~$</span>
+    <span class="cmd">./create_account --tier=trader --provision</span>
+</div>
+<div class="auth-log"><span class="dim">[ * ]</span>&nbsp; Allocating user namespace .............. <span class="ok">OK</span></div>
+<div class="auth-log"><span class="dim">[ * ]</span>&nbsp; Provisioning ML pipeline ............... <span class="ok">OK</span></div>
+<div class="auth-log"><span class="dim">[ * ]</span>&nbsp; Awaiting registration packet ........... <span class="ok">READY</span></div>
+
+<div class="auth-title">// CREATE ACCOUNT</div>
+<div class="auth-subtitle">
+    initialise trader profile · ~ 2 min onboarding<span class="cursor"></span>
+</div>
+    """,
     unsafe_allow_html=True,
 )
 
 
-# ── Mini feature teaser inside the card ──────────────────────────────────────
+# ── Feature teaser inside frame ──────────────────────────────────────────────
 st.markdown(
     """
 <div class="feature-list">
     <div class="feature-item">
-        <span class="check">✦</span>
-        <span>Personalised ML risk scoring based on your financial profile</span>
+        <span class="check">◆</span>
+        <span>PERSONALISED ML RISK SCORING ON YOUR FINANCIAL PROFILE</span>
     </div>
     <div class="feature-item">
-        <span class="check">✦</span>
-        <span>Optimized S&amp;P 500 portfolio across growth, value &amp; quality</span>
+        <span class="check">◆</span>
+        <span>OPTIMIZED S&amp;P 500 ALLOCATION · GROWTH / VALUE / QUALITY</span>
     </div>
     <div class="feature-item">
-        <span class="check">✦</span>
-        <span>Real backtesting vs S&amp;P 500 with full performance metrics</span>
+        <span class="check">◆</span>
+        <span>REAL BACKTEST vs S&amp;P 500 · FULL PERFORMANCE SUITE</span>
     </div>
 </div>
-<div style="height:1px;background:linear-gradient(90deg,transparent,
-    rgba(59,130,246,0.12),transparent);margin:1.2rem 0;"></div>
-""",
+    """,
     unsafe_allow_html=True,
 )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  MESSAGE PLACEHOLDER  (rendered above the form)
+#  MESSAGE PLACEHOLDER
 # ═══════════════════════════════════════════════════════════════════════════
 
 msg_slot = st.empty()
@@ -428,94 +406,102 @@ msg_slot = st.empty()
 
 with st.form("paas_signup_form", clear_on_submit=False):
     name = st.text_input(
-        "Full Name",
-        placeholder="Jane Smith",
+        "FULL NAME",
+        placeholder="JANE SMITH",
         key="signup_name",
     )
 
     email = st.text_input(
-        "Email Address",
+        "EMAIL  /  USER_ID",
         placeholder="you@example.com",
         key="signup_email",
     )
 
     password = st.text_input(
-        "Password",
+        "PASSWORD",
         type="password",
-        placeholder="Minimum 6 characters",
+        placeholder="MINIMUM 6 CHARACTERS",
         key="signup_password",
     )
 
     confirm = st.text_input(
-        "Confirm Password",
+        "CONFIRM PASSWORD",
         type="password",
-        placeholder="Repeat your password",
+        placeholder="REPEAT PASSWORD",
         key="signup_confirm",
     )
 
-    # ── Live password-strength hint (shown while form is filling) ──────────
+    # ── Live password-strength bar (terminal style) ──────────────────────
     if password:
         score, label, colour = _password_strength(password)
-        bar_pct = score * 25  # 0 – 100 %
+        bar_pct = score * 25
         st.markdown(
             f'<div class="pw-meter-wrap">'
-            f'<div style="background:rgba(255,255,255,0.06);border-radius:100px;height:3px;overflow:hidden;">'
-            f'<div class="pw-meter-bar" style="width:{bar_pct}%;background:{colour};"></div>'
+            f'<div class="pw-meter-bg">'
+            f'<div class="pw-meter-bar" style="width:{bar_pct}%;background:{colour};'
+            f'box-shadow:0 0 12px {colour};"></div>'
             f"</div>"
-            f'<span class="pw-meter-label" style="color:{colour};">{label}</span>'
+            f'<div class="pw-meter-label" style="color:{colour};text-shadow:0 0 8px {colour};">'
+            f"▌ ENTROPY {label}</div>"
             f"</div>",
             unsafe_allow_html=True,
         )
 
-    # ── Passwords-match live hint ──────────────────────────────────────────
+    # ── Match indicator ──────────────────────────────────────────────────
     if confirm and password:
         if password == confirm:
             st.markdown(
-                '<p class="hint-ok">✓ Passwords match</p>',
+                '<p class="hint-ok">[ OK ] // PASSWORDS_MATCH</p>',
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                '<p class="hint-err">✗ Passwords do not match</p>',
+                '<p class="hint-err">[ ERR ] // PASSWORDS_MISMATCH</p>',
                 unsafe_allow_html=True,
             )
 
     submitted = st.form_submit_button(
-        "🚀  Create Account",
+        "▶  PROVISION ACCOUNT",
         use_container_width=True,
+        type="primary",
     )
 
 
+# ── Meta footer ──────────────────────────────────────────────────────────────
+st.markdown(
+    """
+<div class="auth-meta">
+    <span>▌ tier&nbsp;&nbsp;<span class="ok">trader</span></span>
+    <span>▌ tls&nbsp;&nbsp;<span class="ok">v1.3</span></span>
+    <span>▌ region&nbsp;&nbsp;<span class="ok">global</span></span>
+</div>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown("</div>", unsafe_allow_html=True)
+
+
 # ═══════════════════════════════════════════════════════════════════════════
-#  FORM PROCESSING  &  VALIDATION
+#  FORM PROCESSING
 # ═══════════════════════════════════════════════════════════════════════════
 
 if submitted:
-    # ── 1. Field-presence checks ──────────────────────────────────────────
     if not name.strip():
-        msg_slot.error("⚠️  Please enter your full name.")
-
+        msg_slot.error("⚠  ERROR :: NAME_REQUIRED")
     elif not email.strip():
-        msg_slot.error("⚠️  Please enter your email address.")
-
+        msg_slot.error("⚠  ERROR :: EMAIL_REQUIRED")
     elif not _valid_email(email):
-        msg_slot.error("⚠️  Please enter a valid email address  (e.g. you@example.com).")
-
+        msg_slot.error("⚠  ERROR :: INVALID_EMAIL_FORMAT")
     elif not password:
-        msg_slot.error("⚠️  Please choose a password.")
-
+        msg_slot.error("⚠  ERROR :: PASSWORD_REQUIRED")
     elif len(password) < 6:
-        msg_slot.error("⚠️  Password must be at least 6 characters long.")
-
+        msg_slot.error("⚠  ERROR :: PASSWORD_TOO_SHORT  (MIN 6 CHARS)")
     elif not confirm:
-        msg_slot.error("⚠️  Please confirm your password.")
-
+        msg_slot.error("⚠  ERROR :: CONFIRMATION_REQUIRED")
     elif password != confirm:
-        msg_slot.error("⚠️  Passwords do not match — please try again.")
-
+        msg_slot.error("⚠  ERROR :: PASSWORDS_DO_NOT_MATCH")
     else:
-        # ── 2. Attempt registration ───────────────────────────────────────
-        # Note: register_user signature is (email, password, name)
         result = register_user(
             email=email.strip().lower(),
             password=password,
@@ -523,68 +509,44 @@ if submitted:
         )
 
         if result.get("success"):
-            # ── 3. Persist auth in session state ──────────────────────────
             st.session_state.user_id = result["user_id"]
             st.session_state.user_email = email.strip().lower()
             st.session_state.user_name = name.strip()
 
-            msg_slot.success(f"✅  Account created! Welcome, **{name.strip()}**.")
+            msg_slot.success(
+                f"✓  ACCOUNT_OK :: PROVISIONED → {name.strip().upper()}"
+            )
 
-            # ── 4. Navigate to dashboard (graceful fallback) ───────────────
             create_page = Path(__file__).parent / "3_Create_Portfolio.py"
             if create_page.exists():
                 st.switch_page("pages/3_Create_Portfolio.py")
             else:
-                # Dashboard not built yet — go home with session intact
                 st.switch_page("app.py")
-
         else:
             msg_slot.error(
-                f"⚠️  {result.get('error', 'Registration failed. Please try again.')}"
+                f"⚠  REG_FAIL :: {result.get('error', 'UNKNOWN').upper()}"
             )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  FOOTER LINKS
+#  CTA TO SIGN IN
 # ═══════════════════════════════════════════════════════════════════════════
 
-st.markdown('<div class="auth-divider"></div>', unsafe_allow_html=True)
-
 st.markdown(
-    """
-<p style="
-    text-align: center;
-    color: #94A3B8;
-    font-size: 0.85rem;
-    margin-bottom: 0.7rem;
-">Already have an account?</p>
-""",
+    '<p class="auth-footer-text">// already provisioned ?  resume session</p>',
     unsafe_allow_html=True,
 )
 
 _, nav_col, _ = st.columns([1, 3, 1])
 with nav_col:
-    st.markdown('<div class="nav-btn">', unsafe_allow_html=True)
     if st.button(
-        "🔐  Sign In  →",
+        "▶  RESUME_SESSION",
         use_container_width=True,
         key="nav_to_signin",
     ):
         st.switch_page("pages/1_Sign_In.py")
-    st.markdown("</div>", unsafe_allow_html=True)
 
 st.markdown(
-    """
-<p style="
-    text-align: center;
-    color: #64748B;
-    font-size: 0.7rem;
-    letter-spacing: 0.3px;
-    margin-top: 1.4rem;
-    opacity: 0.7;
-">
-    PAAS · Predictive Asset Allocation System
-</p>
-""",
+    '<div class="auth-brand"><span class="amb">◆ PAAS</span> · predictive_asset_allocation.term</div>',
     unsafe_allow_html=True,
 )

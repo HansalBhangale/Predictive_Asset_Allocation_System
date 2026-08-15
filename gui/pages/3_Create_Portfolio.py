@@ -84,7 +84,7 @@ st.set_page_config(
     page_title="PAAS | Create Portfolio",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 # Apply the shared cyberpunk theme at module level so it is in the DOM even
@@ -98,37 +98,51 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 
 
 def _render_sidebar() -> None:
-    """Render the authenticated user's navigation sidebar."""
+    """Render the authenticated user's navigation sidebar (terminal style)."""
     with st.sidebar:
-        uname = st.session_state.get('user_name', 'User')
+        st.markdown('<div class="sidebar-header">◆ PAAS</div>', unsafe_allow_html=True)
+        st.markdown(
+            "<p style='color:#7A7A7A;font-family:JetBrains Mono;font-size:0.62rem;"
+            "letter-spacing:2px;text-transform:uppercase;margin:0 0 0.8rem;'>"
+            "&gt; portfolio.term</p>",
+            unsafe_allow_html=True,
+        )
+        st.markdown("---")
+
+        uname = st.session_state.get('user_name', 'USER')
         uemail = st.session_state.get('user_email', '')
         st.markdown(
             f"""<div style="
-                background: rgba(59,130,246,0.06);
-                border: 1px solid rgba(59,130,246,0.12);
-                border-radius: 10px;
-                padding: 12px 14px;
-                margin-bottom: 0.6rem;
+                background: rgba(255,176,0,0.06);
+                border: 1px solid rgba(255,176,0,0.25);
+                border-left: 3px solid #FFB000;
+                padding: 9px 12px;
+                margin-bottom: 0.7rem;
+                font-family: 'JetBrains Mono', monospace;
             ">
-                <div style="color:#E2E8F0;font-size:0.92rem;font-weight:600;">👤 {uname}</div>
-                <div style="color:#94A3B8;font-size:0.75rem;margin-top:2px;">{uemail}</div>
+                <div style="color:#7A7A7A;font-size:0.6rem;letter-spacing:2px;
+                            text-transform:uppercase;margin-bottom:3px;">// auth</div>
+                <div style="color:#FFB000;font-size:0.86rem;font-weight:700;
+                            letter-spacing:1px;">{uname.upper()}</div>
+                <div style="color:#7A7A7A;font-size:0.65rem;margin-top:2px;
+                            letter-spacing:0.8px;">{uemail}</div>
             </div>""",
             unsafe_allow_html=True,
         )
-        st.divider()
+        st.markdown("---")
 
         st.page_link(
             "pages/3_Create_Portfolio.py",
-            label="📊  Create Portfolio",
+            label="▶  NEW PORTFOLIO",
         )
         st.page_link(
             "pages/4_My_Portfolios.py",
-            label="📁  My Portfolios",
+            label="▶  MY PORTFOLIOS",
         )
 
-        st.divider()
+        st.markdown("---")
 
-        if st.button("🚪 Sign Out", use_container_width=True):
+        if st.button("◆  TERMINATE SESSION", use_container_width=True):
             for key in [
                 "user_id",
                 "user_email",
@@ -379,6 +393,195 @@ def _render_save_button(
 
 
 # =============================================================================
+# TERMINAL LOADING OVERLAY
+# A full-viewport boot-style screen shown while the generation pipeline runs.
+# CSS-only — staggered fade-ins, scrolling shimmer bar, blinking cursor.
+# =============================================================================
+
+_LOADING_OVERLAY_HTML = r"""
+<style>
+#paas-gen-overlay {
+    position: fixed; inset: 0;
+    background:
+        radial-gradient(ellipse 800px 600px at 50% 50%, rgba(255,176,0,0.05) 0%, transparent 70%),
+        repeating-linear-gradient(0deg,
+            rgba(255,176,0,0.025) 0px, rgba(255,176,0,0.025) 1px,
+            transparent 1px, transparent 3px),
+        #000000;
+    z-index: 9998;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', 'IBM Plex Mono', monospace;
+    color: #FFB000;
+    animation: ovrFadeIn 0.25s ease both;
+}
+@keyframes ovrFadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+#paas-gen-overlay .gen-frame {
+    width: min(640px, 90vw);
+    padding: 32px 30px 28px;
+    border: 1px solid #FFB000;
+    background: rgba(0,0,0,0.92);
+    position: relative;
+    box-shadow:
+        0 0 0 1px rgba(255,176,0,0.18),
+        0 0 80px rgba(255,176,0,0.18),
+        inset 0 0 100px rgba(255,176,0,0.05);
+}
+#paas-gen-overlay .gen-frame::before {
+    content: '◆  PAAS · PORTFOLIO_ENGINE  ◆';
+    position: absolute;
+    top: -10px; left: 18px;
+    background: #000;
+    padding: 0 12px;
+    font-size: 0.65rem;
+    letter-spacing: 3px;
+    color: #FFB000;
+    text-shadow: 0 0 10px rgba(255,176,0,0.6);
+}
+#paas-gen-overlay .gen-frame::after {
+    content: 'PID /7f3a2c';
+    position: absolute;
+    top: -10px; right: 20px;
+    background: #000;
+    padding: 0 10px;
+    font-size: 0.6rem;
+    letter-spacing: 2.5px;
+    color: #00FF66;
+}
+
+#paas-gen-overlay .gen-title {
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: #FFB000;
+    text-shadow: 0 0 18px rgba(255,176,0,0.55);
+    margin: 4px 0 4px;
+    animation: ovrSlide 0.4s ease 0.05s both;
+}
+#paas-gen-overlay .gen-sub {
+    font-size: 0.72rem;
+    letter-spacing: 1.5px;
+    color: #7A7A7A;
+    text-transform: uppercase;
+    margin: 0 0 22px;
+    animation: ovrSlide 0.4s ease 0.15s both;
+}
+@keyframes ovrSlide {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+#paas-gen-overlay .gen-bar-wrap {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    background: rgba(255,176,0,0.08);
+    border: 1px solid rgba(255,176,0,0.22);
+    margin: 4px 0 22px;
+    overflow: hidden;
+}
+#paas-gen-overlay .gen-bar-fill {
+    position: absolute; top: 0; bottom: 0;
+    width: 35%;
+    background: linear-gradient(90deg, transparent, #FFB000, #00E5FF, #FFB000, transparent);
+    box-shadow: 0 0 14px rgba(255,176,0,0.6);
+    animation: ovrBar 1.6s ease-in-out infinite;
+}
+@keyframes ovrBar {
+    0%   { left: -40%; }
+    50%  { left: 50%; }
+    100% { left: 110%; }
+}
+
+#paas-gen-overlay .gen-log {
+    font-size: 0.78rem;
+    letter-spacing: 1px;
+    line-height: 1.85;
+    color: #E8E8E8;
+}
+#paas-gen-overlay .gen-line {
+    display: flex; gap: 10px;
+    opacity: 0;
+    animation: lineIn 0.35s ease forwards;
+}
+#paas-gen-overlay .gen-line .step { color: #00E5FF; min-width: 56px; }
+#paas-gen-overlay .gen-line .msg  { color: #E8E8E8; flex: 1; }
+#paas-gen-overlay .gen-line .ok   { color: #00FF66; text-shadow: 0 0 6px rgba(0,255,102,0.45); }
+#paas-gen-overlay .gen-line:nth-child(1) { animation-delay: 0.20s; }
+#paas-gen-overlay .gen-line:nth-child(2) { animation-delay: 0.55s; }
+#paas-gen-overlay .gen-line:nth-child(3) { animation-delay: 0.90s; }
+#paas-gen-overlay .gen-line:nth-child(4) { animation-delay: 1.25s; }
+#paas-gen-overlay .gen-line:nth-child(5) { animation-delay: 1.60s; }
+#paas-gen-overlay .gen-line:nth-child(6) { animation-delay: 1.95s; }
+#paas-gen-overlay .gen-line:nth-child(7) { animation-delay: 2.30s; }
+@keyframes lineIn {
+    from { opacity: 0; transform: translateX(-10px); }
+    to   { opacity: 1; transform: translateX(0); }
+}
+
+#paas-gen-overlay .gen-prompt {
+    margin-top: 18px;
+    font-size: 0.78rem;
+    color: #FFB000;
+    letter-spacing: 1.5px;
+    opacity: 0;
+    animation: ovrSlide 0.4s ease 2.6s both;
+}
+#paas-gen-overlay .gen-prompt .cursor {
+    display: inline-block;
+    width: 8px; height: 0.95em;
+    background: #FFB000;
+    vertical-align: text-bottom;
+    margin-left: 4px;
+    box-shadow: 0 0 10px #FFB000;
+    animation: ovrBlink 1s steps(2) infinite;
+}
+@keyframes ovrBlink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+}
+
+#paas-gen-overlay .gen-foot {
+    margin-top: 20px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(255,176,0,0.18);
+    display: flex; justify-content: space-between;
+    font-size: 0.62rem;
+    letter-spacing: 1.5px;
+    color: #7A7A7A;
+    text-transform: uppercase;
+}
+#paas-gen-overlay .gen-foot .ok { color: #00FF66; }
+</style>
+
+<div id="paas-gen-overlay">
+  <div class="gen-frame">
+    <div class="gen-title">// COMPUTING_ALPHA</div>
+    <div class="gen-sub">&gt; engaging ml pipeline · please stand by</div>
+    <div class="gen-bar-wrap"><div class="gen-bar-fill"></div></div>
+    <div class="gen-log">
+      <div class="gen-line"><span class="step">[1/7]</span><span class="msg">loading model predictions ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[2/7]</span><span class="msg">analyzing market sentiment ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[3/7]</span><span class="msg">computing composite scores ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[4/7]</span><span class="msg">loading price history (OHLCV) ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[5/7]</span><span class="msg">computing stock risk vectors ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[6/7]</span><span class="msg">building portfolio allocations ...</span><span class="ok">OK</span></div>
+      <div class="gen-line"><span class="step">[7/7]</span><span class="msg">backtesting vs S&amp;P 500 ...</span><span class="ok">OK</span></div>
+    </div>
+    <div class="gen-prompt">paas@engine:~$ ./optimize --finalize<span class="cursor"></span></div>
+    <div class="gen-foot">
+      <span>▌ engine&nbsp;&nbsp;<span class="ok">active</span></span>
+      <span>▌ simulations&nbsp;&nbsp;<span class="ok">10,000</span></span>
+      <span>▌ universe&nbsp;&nbsp;<span class="ok">503 sym</span></span>
+    </div>
+  </div>
+</div>
+"""
+
+
+# =============================================================================
 # MAIN APPLICATION
 # =============================================================================
 
@@ -424,7 +627,18 @@ def main() -> None:
         # Reset the flag immediately so it does not fire again on the next
         # rerun that displays the results.
         st.session_state.run_portfolio = False
-        _generate_portfolio(user_inputs)
+
+        # Custom terminal-themed loading overlay covers the viewport while
+        # the (blocking) generation pipeline runs. The default Streamlit
+        # spinners and "Running fn()" status are hidden globally via CSS.
+        overlay_slot = st.empty()
+        overlay_slot.markdown(_LOADING_OVERLAY_HTML, unsafe_allow_html=True)
+
+        try:
+            _generate_portfolio(user_inputs)
+        finally:
+            # Clear the overlay so results render unobstructed.
+            overlay_slot.empty()
 
     # ── 7 · Pull results from session state ───────────────────────────────
     portfolio = st.session_state.get("portfolio_result")

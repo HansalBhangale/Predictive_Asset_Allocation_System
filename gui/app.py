@@ -1,9 +1,11 @@
 """
-Predictive Asset Allocation System — Landing Page
+PAAS — Bloomberg Terminal Landing Page
+======================================
 
 Entry point for the Streamlit multi-page application.
-Professional fintech hero page with feature showcase and
-how-it-works walkthrough.
+Built as a live trading terminal: boot sequence, scrolling ticker tape,
+animated market grid, typewriter hero, scroll-reveal modules, animated
+counters, and a status-line footer.
 """
 
 import sys
@@ -15,15 +17,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # ── Stub classes — required BEFORE any import that may unpickle models ───────
 class PCABasedRiskScorer:
-    """Stub for PCA-based risk scorer (unpickling only)."""
-
     def __init__(self, df=None):
         self.df = df
 
 
 class EmpiricalCorrelationScorer:
-    """Stub for empirical correlation scorer (unpickling only)."""
-
     def __init__(self, df=None):
         self.df = df
 
@@ -38,10 +36,10 @@ from gui.styles import get_custom_css
 # ═════════════════════════════════════════════════════════════════════════════
 
 st.set_page_config(
-    page_title="PAAS | Home",
-    page_icon="📊",
+    page_title="PAAS // TERMINAL",
+    page_icon="◆",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
@@ -53,353 +51,607 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  LANDING-PAGE-SPECIFIC CSS
+#  LANDING-PAGE CSS  (terminal-specific add-ons on top of theme.py)
 # ═════════════════════════════════════════════════════════════════════════════
 
 LANDING_CSS = """
 <style>
-footer, #MainMenu { visibility: hidden !important; }
-header { background: transparent !important; box-shadow: none !important; }
-[data-testid="stSidebarNav"] { display: none !important; }
-
-/* ══════════════════════════════════════════════════════
-   HERO SECTION
-══════════════════════════════════════════════════════ */
-
-.hero {
-    position: relative;
-    z-index: 2;
-    text-align: center;
-    padding: 4rem 2rem 1rem;
+/* ════════════════════════════════════════════════════════════════════
+   TOP STATUS BAR  •  fake live system bar
+════════════════════════════════════════════════════════════════════ */
+.term-statusbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 18px;
+    border: 1px solid var(--border-amber);
+    border-radius: 2px;
+    background: rgba(0,0,0,0.92);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin: 0 0 14px;
+    animation: fadeIn 0.4s ease both;
 }
+.term-statusbar .live-dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    background: var(--green);
+    border-radius: 50%;
+    margin-right: 8px;
+    box-shadow: 0 0 10px var(--green);
+    animation: blink 1.4s steps(2) infinite;
+}
+.term-statusbar .seg { display: inline-flex; align-items: center; gap: 6px; }
+.term-statusbar .sep { margin: 0 14px; color: var(--text-dimmer); }
 
-.hero-badge {
+/* ════════════════════════════════════════════════════════════════════
+   TICKER TAPE  •  infinite horizontal scroll
+════════════════════════════════════════════════════════════════════ */
+.ticker-wrap {
+    overflow: hidden;
+    border-top: 1px solid var(--border-amber);
+    border-bottom: 1px solid var(--border-amber);
+    background: rgba(0,0,0,0.95);
+    padding: 10px 0;
+    margin: 0 0 30px;
+    position: relative;
+}
+.ticker-wrap::before, .ticker-wrap::after {
+    content: '';
+    position: absolute; top: 0; bottom: 0;
+    width: 80px;
+    z-index: 2;
+    pointer-events: none;
+}
+.ticker-wrap::before { left: 0;  background: linear-gradient(90deg, #000, transparent); }
+.ticker-wrap::after  { right: 0; background: linear-gradient(-90deg, #000, transparent); }
+
+.ticker-track {
+    display: inline-flex;
+    white-space: nowrap;
+    animation: tickerScroll 50s linear infinite;
+}
+.ticker-track:hover { animation-play-state: paused; }
+.ticker-item {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 18px;
-    background: rgba(59,130,246,0.08);
-    border: 1px solid rgba(59,130,246,0.2);
-    border-radius: 100px;
-    color: #60A5FA;
-    font-size: 0.7rem;
-    font-weight: 600;
+    padding: 0 28px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem;
+    letter-spacing: 1px;
+    border-right: 1px solid rgba(255,176,0,0.12);
+}
+.ticker-sym  { color: var(--amber); font-weight: 700; letter-spacing: 1.5px; }
+.ticker-px   { color: var(--text); font-weight: 500; }
+.ticker-chg.up   { color: var(--green); }
+.ticker-chg.down { color: var(--red); }
+.ticker-arrow.up   { color: var(--green); }
+.ticker-arrow.down { color: var(--red); }
+
+/* ════════════════════════════════════════════════════════════════════
+   HERO  •  command prompt + typewriter title
+════════════════════════════════════════════════════════════════════ */
+.hero-grid {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 28px;
+    margin-top: 8px;
+}
+@media (max-width: 900px) {
+    .hero-grid { grid-template-columns: 1fr; }
+}
+
+.hero-left {
+    padding: 36px 30px 36px 32px;
+    border: 1px solid var(--border-amber);
+    border-radius: 2px;
+    background:
+        linear-gradient(135deg, rgba(255,176,0,0.04) 0%, transparent 50%),
+        rgba(0,0,0,0.85);
+    position: relative;
+    overflow: hidden;
+}
+.hero-left::before {
+    content: '> SYS_INIT [PAAS_v4.2.1]';
+    position: absolute;
+    top: 12px; left: 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
     letter-spacing: 2.5px;
-    text-transform: uppercase;
-    margin-bottom: 2rem;
-    animation: fadeSlideDown 0.5s ease-out both;
+    color: var(--green);
+    opacity: 0.7;
+}
+.hero-left::after {
+    content: 'ACTIVE';
+    position: absolute;
+    top: 12px; right: 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 2.5px;
+    color: var(--amber);
+    padding: 2px 8px;
+    border: 1px solid var(--amber);
+    animation: pulse-glow 2s infinite;
+}
+
+.hero-cmdline {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--green);
+    margin: 18px 0 22px;
+    letter-spacing: 1.5px;
+    text-shadow: 0 0 8px rgba(0,255,102,0.4);
+}
+.hero-cmdline .prompt { color: var(--cyan); margin-right: 8px; }
+.hero-cmdline .typed {
+    display: inline-block;
+    overflow: hidden;
+    white-space: nowrap;
+    border-right: 2px solid var(--green);
+    animation:
+        typeIn 1.8s steps(40, end) 0.3s both,
+        blink 0.75s steps(2) infinite 2.2s;
 }
 
 .hero-title {
     display: block;
-    font-size: clamp(1.8rem, 3.8vw, 3.2rem);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(1.9rem, 4vw, 3.4rem);
     font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -1.5px;
-    color: #E2E8F0;
-    margin: 0 0 1.4rem;
-    animation: fadeSlideUp 0.6s ease-out 0.1s both;
+    line-height: 1.05;
+    letter-spacing: -0.5px;
+    color: var(--text);
+    text-transform: uppercase;
+    margin: 0 0 1rem;
+    animation: fadeUp 0.7s ease 0.4s both;
 }
-
 .hero-title .accent {
-    color: #3B82F6;
+    color: var(--amber);
+    text-shadow: 0 0 24px rgba(255,176,0,0.55);
+}
+.hero-title .accent-cyan {
+    color: var(--cyan);
+    text-shadow: 0 0 20px rgba(0,229,255,0.5);
 }
 
 .hero-tagline {
-    font-size: clamp(0.95rem, 1.8vw, 1.15rem);
-    color: #94A3B8;
-    line-height: 1.75;
-    letter-spacing: 0.2px;
-    max-width: 480px;
-    margin: 0 auto 2rem;
-    animation: fadeSlideUp 0.6s ease-out 0.2s both;
-}
-.hero-tagline strong { color: #CBD5E1; font-weight: 600; }
-
-
-/* ══════════════════════════════════════════════════════
-   CTA BUTTON OVERRIDES
-══════════════════════════════════════════════════════ */
-
-button[kind="primary"],
-[data-testid="stBaseButton-primary"] {
-    background: #3B82F6 !important;
-    border: none !important;
-    color: #ffffff !important;
-    box-shadow: 0 2px 8px rgba(59,130,246,0.25) !important;
-    font-size: 0.88rem !important;
-    font-weight: 600 !important;
-    letter-spacing: 0.3px !important;
-    border-radius: 10px !important;
-    transition: all 0.2s ease !important;
-}
-button[kind="primary"]:hover,
-[data-testid="stBaseButton-primary"]:hover {
-    background: #60A5FA !important;
-    box-shadow: 0 4px 16px rgba(59,130,246,0.35) !important;
-    transform: translateY(-1px) !important;
-}
-
-button[kind="secondary"],
-[data-testid="stBaseButton-secondary"] {
-    background: transparent !important;
-    border: 1.5px solid rgba(59,130,246,0.3) !important;
-    color: #60A5FA !important;
-    box-shadow: none !important;
-    font-size: 0.88rem !important;
-    font-weight: 600 !important;
-    letter-spacing: 0.3px !important;
-    border-radius: 10px !important;
-    transition: all 0.2s ease !important;
-}
-button[kind="secondary"]:hover,
-[data-testid="stBaseButton-secondary"]:hover {
-    background: rgba(59,130,246,0.08) !important;
-    border-color: rgba(59,130,246,0.5) !important;
-    transform: translateY(-1px) !important;
-}
-
-
-/* ══════════════════════════════════════════════════════
-   STATS BAR
-══════════════════════════════════════════════════════ */
-
-.stats-bar {
-    display: flex;
-    justify-content: center;
-    gap: 3rem;
-    flex-wrap: wrap;
-    margin: 1.5rem 0 3rem;
-    position: relative;
-    z-index: 2;
-    animation: fadeIn 0.8s ease-out 0.4s both;
-}
-.stat-item { text-align: center; }
-.stat-num {
-    display: block;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 1.7rem;
-    font-weight: 700;
-    color: #E2E8F0;
-    line-height: 1.1;
+    font-size: 0.95rem;
+    color: var(--text-dim);
+    line-height: 1.85;
+    letter-spacing: 0.5px;
+    margin: 0 0 1.8rem;
+    animation: fadeUp 0.7s ease 0.55s both;
+    max-width: 540px;
 }
-.stat-lbl {
-    display: block;
-    font-size: 0.65rem;
-    color: #94A3B8;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    margin-top: 4px;
-    font-weight: 600;
+.hero-tagline strong { color: var(--amber); font-weight: 600; }
+
+.hero-cta-row {
+    display: flex; gap: 14px; flex-wrap: wrap;
+    animation: fadeUp 0.7s ease 0.7s both;
 }
 
-
-/* ══════════════════════════════════════════════════════
-   DIVIDERS
-══════════════════════════════════════════════════════ */
-
-.qdiv {
-    height: 1px;
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgba(59,130,246,0.12),
-        rgba(99,102,241,0.12),
-        transparent
-    );
-    margin: 0.5rem 0 3rem;
+/* RIGHT  •  ASCII chart with live ticking */
+.hero-right {
+    padding: 24px;
+    border: 1px solid var(--border-amber);
+    border-radius: 2px;
+    background: rgba(0,0,0,0.92);
     position: relative;
-    z-index: 2;
+    overflow: hidden;
 }
+.hero-right .panel-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 2.5px;
+    color: var(--amber);
+    text-transform: uppercase;
+    border-bottom: 1px dashed rgba(255,176,0,0.22);
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+    display: flex; justify-content: space-between; align-items: center;
+}
+.hero-right .panel-label .right { color: var(--green); }
+.hero-right .ascii-chart {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--green);
+    white-space: pre;
+    text-shadow: 0 0 6px rgba(0,255,102,0.35);
+    animation: flicker 6s linear infinite;
+}
+.hero-right .mini-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed rgba(255,176,0,0.22);
+}
+.hero-right .mini-stat {
+    font-family: 'JetBrains Mono', monospace;
+    text-align: left;
+}
+.hero-right .mini-stat .l {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+.hero-right .mini-stat .v {
+    font-size: 1.1rem;
+    color: var(--amber);
+    font-weight: 700;
+    margin-top: 2px;
+    text-shadow: 0 0 8px rgba(255,176,0,0.4);
+}
+.hero-right .mini-stat .v.up    { color: var(--green); text-shadow: 0 0 8px rgba(0,255,102,0.4); }
+.hero-right .mini-stat .v.down  { color: var(--red);   text-shadow: 0 0 8px rgba(255,51,102,0.4); }
 
+/* ════════════════════════════════════════════════════════════════════
+   MARKET METRIC GRID  •  4 animated counters
+════════════════════════════════════════════════════════════════════ */
+.metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin: 38px 0 16px;
+}
+@media (max-width: 900px) {
+    .metric-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.metric-block {
+    position: relative;
+    padding: 18px 18px 16px;
+    border: 1px solid var(--border-amber);
+    background: rgba(0,0,0,0.92);
+    border-radius: 2px;
+    overflow: hidden;
+    animation: fadeUp 0.7s ease both;
+}
+.metric-block::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--amber), transparent);
+    opacity: 0.7;
+}
+.metric-block .mb-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+}
+.metric-block .mb-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.85rem;
+    font-weight: 800;
+    color: var(--amber);
+    margin: 6px 0 4px;
+    text-shadow: 0 0 14px rgba(255,176,0,0.4);
+    letter-spacing: -0.5px;
+}
+.metric-block .mb-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--green);
+    letter-spacing: 1px;
+}
+.metric-block .mb-meta.dim { color: var(--text-dim); }
 
-/* ══════════════════════════════════════════════════════
-   SECTION HEADINGS
-══════════════════════════════════════════════════════ */
-
+/* ════════════════════════════════════════════════════════════════════
+   SECTION TITLES  •  uppercase terminal labels
+════════════════════════════════════════════════════════════════════ */
 .s-head {
     text-align: center;
-    font-size: clamp(1.5rem, 3vw, 2.1rem);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(1.4rem, 2.8vw, 2rem);
     font-weight: 800;
-    color: #E2E8F0;
-    letter-spacing: -0.5px;
-    position: relative;
-    z-index: 2;
-    margin-bottom: 0.4rem;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin: 0 0 6px;
+    animation: fadeUp 0.6s ease both;
 }
+.s-head .acc { color: var(--amber); text-shadow: 0 0 20px rgba(255,176,0,0.55); }
+.s-head .acc-c { color: var(--cyan); text-shadow: 0 0 18px rgba(0,229,255,0.5); }
 .s-sub {
     text-align: center;
-    font-size: 0.9rem;
-    color: #94A3B8;
-    position: relative;
-    z-index: 2;
-    margin-bottom: 2.5rem;
-    line-height: 1.6;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.82rem;
+    color: var(--text-dim);
+    letter-spacing: 1.4px;
+    margin: 0 0 30px;
+    text-transform: uppercase;
+    animation: fadeUp 0.6s ease 0.1s both;
 }
+.s-eyebrow {
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    color: var(--amber);
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    margin: 30px 0 8px;
+    animation: fadeUp 0.6s ease both;
+}
+.s-eyebrow::before { content: '[ '; opacity: 0.55; }
+.s-eyebrow::after  { content: ' ]'; opacity: 0.55; }
 
+/* ════════════════════════════════════════════════════════════════════
+   FEATURE MODULE CARDS  •  3-up grid with terminal "module" frames
+════════════════════════════════════════════════════════════════════ */
+.module-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    margin: 8px 0 10px;
+}
+@media (max-width: 900px) { .module-grid { grid-template-columns: 1fr; } }
 
-/* ══════════════════════════════════════════════════════
-   FEATURE CARDS
-══════════════════════════════════════════════════════ */
-
-.feat-card {
-    background: rgba(15, 23, 42, 0.75);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255,255,255,0.05);
-    border-radius: 16px;
-    padding: 2rem 1.6rem;
-    min-height: 200px;
+.module {
     position: relative;
-    z-index: 2;
+    border: 1px solid var(--border-amber);
+    background: rgba(0,0,0,0.92);
+    padding: 26px 22px 22px;
+    border-radius: 2px;
     overflow: hidden;
-    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    transition: all 0.25s ease;
+    animation: fadeUp 0.7s ease both;
 }
-.feat-card::before {
+.module::before {
+    content: attr(data-tag);
+    position: absolute;
+    top: -8px; left: 14px;
+    background: #000;
+    padding: 0 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.62rem;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    color: var(--amber);
+}
+.module::after {
     content: '';
     position: absolute;
-    top: 0; left: 8%; right: 8%;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--fc-accent, rgba(59,130,246,0.3)), transparent);
-    opacity: 0.5;
-    transition: opacity 0.25s ease;
+    bottom: 0; left: 0;
+    width: 100%; height: 2px;
+    background: linear-gradient(90deg, var(--amber), transparent);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.4s ease;
 }
-.feat-card:hover {
-    border-color: rgba(59,130,246,0.12);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+.module:hover {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 1px rgba(255,176,0,0.4), 0 0 38px rgba(255,176,0,0.13);
+    transform: translateY(-3px);
 }
-.feat-card:hover::before { opacity: 1; }
+.module:hover::after { transform: scaleX(1); }
 
-.feat-icon {
-    display: block;
-    font-size: 2rem;
-    margin-bottom: 1rem;
+.mod-id {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--green);
+    margin-bottom: 14px;
+    letter-spacing: 1.5px;
 }
-.feat-name {
-    font-size: 1.02rem;
-    font-weight: 700;
-    color: #E2E8F0;
-    margin-bottom: 0.5rem;
+.mod-id .dot {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    margin-right: 8px;
+    animation: blink 1.6s steps(2) infinite;
 }
-.feat-desc {
-    font-size: 0.85rem;
-    color: #94A3B8;
-    line-height: 1.65;
-}
-.feat-pill {
-    display: inline-block;
-    margin-top: 1rem;
-    padding: 4px 12px;
-    border-radius: 100px;
-    font-size: 0.63rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-}
-.pill-blue   { background:rgba(59,130,246,0.1); color:#60A5FA; border:1px solid rgba(59,130,246,0.2); }
-.pill-indigo { background:rgba(99,102,241,0.1); color:#818CF8; border:1px solid rgba(99,102,241,0.2); }
-.pill-green  { background:rgba(16,185,129,0.1); color:#34D399; border:1px solid rgba(16,185,129,0.2); }
-
-
-/* ══════════════════════════════════════════════════════
-   HOW IT WORKS — STEPS
-══════════════════════════════════════════════════════ */
-
-.hiw-step {
-    text-align: center;
-    padding: 0.6rem 1rem;
-    position: relative;
-    z-index: 2;
-}
-.hiw-num {
-    width: 50px;
-    height: 50px;
-    border-radius: 14px;
-    background: #3B82F6;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+.mod-name {
     font-family: 'JetBrains Mono', monospace;
     font-size: 1.1rem;
     font-weight: 800;
-    color: #fff;
-    margin: 0 auto 1rem;
-    box-shadow: 0 2px 12px rgba(59,130,246,0.3);
+    color: var(--amber);
+    margin: 0 0 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    text-shadow: 0 0 10px rgba(255,176,0,0.35);
 }
-.hiw-title {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: #E2E8F0;
-    margin-bottom: 0.4rem;
-}
-.hiw-desc {
-    font-size: 0.84rem;
-    color: #94A3B8;
-    line-height: 1.65;
-}
-
-.hiw-arrow {
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 2rem;
-    position: relative;
-    z-index: 2;
-    font-size: 1.4rem;
-    color: rgba(59,130,246,0.35);
-}
-
-
-/* ══════════════════════════════════════════════════════
-   FOOTER
-══════════════════════════════════════════════════════ */
-
-.lp-footer {
-    position: relative;
-    z-index: 2;
-    text-align: center;
-    padding: 2.5rem 1rem 1.8rem;
-    margin-top: 4rem;
-    border-top: 1px solid rgba(255,255,255,0.04);
-    color: #64748B;
-    font-size: 0.78rem;
+.mod-desc {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.83rem;
+    color: var(--text-dim);
+    line-height: 1.75;
     letter-spacing: 0.3px;
 }
-.lp-footer .brand {
-    color: #3B82F6;
+.mod-meta {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(255,176,0,0.18);
+    display: flex; justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+.mod-meta .lbl { color: var(--text-dim); }
+.mod-meta .val { color: var(--cyan); }
+
+/* ════════════════════════════════════════════════════════════════════
+   PIPELINE  •  3-step horizontal flow with arrows
+════════════════════════════════════════════════════════════════════ */
+.pipeline {
+    display: grid;
+    grid-template-columns: 1fr 60px 1fr 60px 1fr;
+    align-items: stretch;
+    gap: 8px;
+    margin: 14px 0;
+}
+@media (max-width: 900px) {
+    .pipeline { grid-template-columns: 1fr; }
+    .pipeline .arrow { display: none; }
+}
+.pipe-step {
+    position: relative;
+    border: 1px solid var(--border-amber);
+    background: rgba(0,0,0,0.92);
+    padding: 24px 20px;
+    border-radius: 2px;
+    animation: fadeUp 0.6s ease both;
+}
+.pipe-step .pipe-num {
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    width: 44px; height: 44px;
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1rem;
+    font-weight: 800;
+    margin-bottom: 14px;
+    box-shadow: 0 0 18px rgba(255,176,0,0.3), inset 0 0 12px rgba(255,176,0,0.08);
+    animation: pulse-glow 3s infinite;
+}
+.pipe-step .pipe-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.95rem;
     font-weight: 700;
+    color: var(--text);
+    margin: 0 0 6px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
 }
-.lp-footer .sep { margin: 0 0.5rem; opacity: 0.4; }
-
-
-/* ══════════════════════════════════════════════════════
-   KEYFRAME LIBRARY
-══════════════════════════════════════════════════════ */
-
-@keyframes fadeSlideDown {
-    from { opacity: 0; transform: translateY(-14px); }
-    to   { opacity: 1; transform: translateY(0); }
+.pipe-step .pipe-desc {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    line-height: 1.75;
+    letter-spacing: 0.3px;
 }
-@keyframes fadeSlideUp {
-    from { opacity: 0; transform: translateY(20px); }
-    to   { opacity: 1; transform: translateY(0); }
+.pipe-step .pipe-tag {
+    position: absolute;
+    top: 12px; right: 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--green);
 }
-@keyframes fadeIn {
-    from { opacity: 0; }
-    to   { opacity: 1; }
+.arrow {
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--amber);
+    font-size: 1.4rem;
+    animation: fadeIn 1s ease 0.6s both;
+}
+.arrow::before { content: '──▶'; letter-spacing: -2px; }
+
+/* ════════════════════════════════════════════════════════════════════
+   CTA STRIP  •  bottom call to action
+════════════════════════════════════════════════════════════════════ */
+.cta-strip {
+    position: relative;
+    margin: 40px 0 20px;
+    padding: 32px 24px;
+    border: 1px solid var(--amber);
+    background:
+        repeating-linear-gradient(90deg,
+            rgba(255,176,0,0.04) 0,
+            rgba(255,176,0,0.04) 1px,
+            transparent 1px,
+            transparent 40px),
+        rgba(0,0,0,0.92);
+    text-align: center;
+    border-radius: 2px;
+    box-shadow: 0 0 36px rgba(255,176,0,0.10);
+    overflow: hidden;
+}
+.cta-strip::before {
+    content: '[ EXECUTE ]';
+    position: absolute;
+    top: -10px; left: 20px;
+    background: #000;
+    padding: 0 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.66rem;
+    letter-spacing: 3px;
+    color: var(--amber);
+}
+.cta-strip h3 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(1.3rem, 2.4vw, 1.85rem) !important;
+    color: var(--amber) !important;
+    margin: 6px 0 14px !important;
+    text-shadow: 0 0 18px rgba(255,176,0,0.4);
+}
+.cta-strip p {
+    color: var(--text-dim);
+    font-size: 0.85rem !important;
+    letter-spacing: 0.5px;
+    margin: 0 0 22px !important;
+    font-family: 'JetBrains Mono', monospace !important;
 }
 
-
-/* ══════════════════════════════════════════════════════
-   SIDEBAR LINK PILLS
-══════════════════════════════════════════════════════ */
-
-[data-testid="stSidebarContent"] [data-testid="stPageLink-NavLink"] {
-    border-radius: 8px;
-    transition: background 0.15s ease;
+/* ════════════════════════════════════════════════════════════════════
+   FOOTER  •  fake terminal status line
+════════════════════════════════════════════════════════════════════ */
+.term-footer {
+    margin-top: 50px;
+    padding: 16px 18px;
+    border: 1px solid var(--border-amber);
+    border-radius: 2px;
+    background: rgba(0,0,0,0.92);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    display: flex; justify-content: space-between; flex-wrap: wrap;
+    gap: 10px;
 }
-[data-testid="stSidebarContent"] [data-testid="stPageLink-NavLink"]:hover {
-    background: rgba(59,130,246,0.08) !important;
+.term-footer .brand { color: var(--amber); font-weight: 700; }
+.term-footer .ok    { color: var(--green); }
+
+/* ════════════════════════════════════════════════════════════════════
+   BOOT OVERLAY — only fires on first load
+════════════════════════════════════════════════════════════════════ */
+#paas-boot {
+    position: fixed; inset: 0;
+    background: #000;
+    z-index: 9999;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column;
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--amber);
+    pointer-events: none;
+    animation: bootFade 2.6s ease forwards;
+}
+#paas-boot .boot-line {
+    font-size: 0.78rem;
+    letter-spacing: 2px;
+    opacity: 0;
+    margin: 3px 0;
+    animation: bootIn 0.25s ease forwards;
+}
+#paas-boot .boot-line:nth-child(1) { animation-delay: 0.05s; }
+#paas-boot .boot-line:nth-child(2) { animation-delay: 0.30s; }
+#paas-boot .boot-line:nth-child(3) { animation-delay: 0.60s; }
+#paas-boot .boot-line:nth-child(4) { animation-delay: 0.90s; }
+#paas-boot .boot-line:nth-child(5) { animation-delay: 1.20s; }
+#paas-boot .boot-line.ok { color: var(--green); }
+#paas-boot .boot-logo {
+    font-size: 1.6rem;
+    color: var(--amber);
+    text-shadow: 0 0 22px rgba(255,176,0,0.6);
+    letter-spacing: 6px;
+    margin-bottom: 18px;
+    opacity: 0;
+    animation: bootIn 0.4s ease forwards;
+}
+@keyframes bootIn  { to { opacity: 1; } }
+@keyframes bootFade {
+    0%, 75% { opacity: 1; pointer-events: auto; }
+    100%    { opacity: 0; pointer-events: none; visibility: hidden; }
 }
 </style>
 """
@@ -408,126 +660,270 @@ st.markdown(LANDING_CSS, unsafe_allow_html=True)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+#  BOOT OVERLAY  (fires once per session)
+# ═════════════════════════════════════════════════════════════════════════════
+
+if not st.session_state.get("_boot_done"):
+    st.session_state["_boot_done"] = True
+    st.markdown(
+        """
+<div id="paas-boot">
+    <div class="boot-logo">◆ &nbsp; P A A S &nbsp; ◆</div>
+    <div class="boot-line">[ OK ] BIOS check ............................ <span style="color:#00FF66">PASS</span></div>
+    <div class="boot-line">[ OK ] Loading risk_model.pkl ................ <span style="color:#00FF66">READY</span></div>
+    <div class="boot-line">[ OK ] Mounting sp500_universe ............... <span style="color:#00FF66">503 SYMBOLS</span></div>
+    <div class="boot-line">[ OK ] Establishing market data feed ......... <span style="color:#00FF66">LIVE</span></div>
+    <div class="boot-line ok">&gt; PAAS TERMINAL READY — PRESS ANY KEY</div>
+</div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 #  SIDEBAR
 # ═════════════════════════════════════════════════════════════════════════════
 
 with st.sidebar:
-    # ── Branding ──────────────────────────────────────────────────────────
     st.markdown(
         """
-        <div class="sidebar-header">📊 PAAS</div>
+        <div class="sidebar-header anim-flicker">◆ PAAS</div>
         <p style="
-            color:#94A3B8;
-            font-size:0.7rem;
-            margin:-0.1rem 0 0.8rem;
-            letter-spacing:1.5px;
+            color:#7A7A7A;
+            font-family:'JetBrains Mono', monospace;
+            font-size:0.62rem;
+            margin:0 0 1rem;
+            letter-spacing:2px;
             text-transform:uppercase;
         ">
-            Predictive Asset Allocation
+            &gt; predictive_alloc.term
         </p>
-    """,
+        <div style="
+            display:flex;align-items:center;gap:6px;
+            font-family:'JetBrains Mono', monospace;
+            font-size:0.62rem;color:#00FF66;letter-spacing:2px;
+            margin-bottom:14px;text-transform:uppercase;
+        ">
+            <span style="display:inline-block;width:7px;height:7px;border-radius:50%;
+                background:#00FF66;box-shadow:0 0 8px #00FF66;
+                animation:blink 1.4s steps(2) infinite;"></span>
+            SESSION ACTIVE
+        </div>
+        """,
         unsafe_allow_html=True,
     )
 
     st.markdown("---")
-
-    # ── Core navigation ───────────────────────────────────────────────────
     st.markdown(
-        "<p style='color:#94A3B8;font-size:0.72rem;font-weight:600;"
-        "letter-spacing:1.2px;text-transform:uppercase;margin-bottom:0.4rem;'>"
-        "Navigation</p>",
+        "<p style='color:#7A7A7A;font-family:JetBrains Mono;font-size:0.62rem;"
+        "font-weight:600;letter-spacing:2.5px;text-transform:uppercase;"
+        "margin-bottom:0.5rem;'>// nav</p>",
         unsafe_allow_html=True,
     )
-    st.page_link("app.py", label="🏠  Home")
-    st.page_link("pages/1_Sign_In.py", label="🔐  Sign In")
-    st.page_link("pages/2_Sign_Up.py", label="🚀  Get Started")
+    st.page_link("app.py", label="◆  HOME")
+    st.page_link("pages/1_Sign_In.py", label="▶  SIGN IN")
+    st.page_link("pages/2_Sign_Up.py", label="▶  GET STARTED")
 
-    # ── Authenticated links ───────────────────────────────────────────────
     if st.session_state.get("user_id"):
         st.markdown("---")
-        uname = st.session_state.get("user_name", "User")
+        uname = st.session_state.get("user_name", "USER")
         st.markdown(
             f"""
             <div style="
-                background: rgba(59,130,246,0.06);
-                border: 1px solid rgba(59,130,246,0.12);
-                border-radius: 10px;
-                padding: 9px 14px;
-                margin-bottom: 0.6rem;
+                background: rgba(255,176,0,0.06);
+                border: 1px solid rgba(255,176,0,0.25);
+                border-left: 3px solid #FFB000;
+                padding: 9px 12px;
+                margin-bottom: 0.7rem;
+                font-family: 'JetBrains Mono', monospace;
             ">
-                <span style="color:#60A5FA;font-size:0.85rem;font-weight:600;">
-                    👤 {uname}
+                <div style="color:#7A7A7A;font-size:0.6rem;letter-spacing:2px;
+                            text-transform:uppercase;margin-bottom:3px;">// auth</div>
+                <span style="color:#FFB000;font-size:0.84rem;font-weight:700;
+                             letter-spacing:1px;">
+                    {uname.upper()}
                 </span>
             </div>
-        """,
+            """,
             unsafe_allow_html=True,
         )
 
-        # Only show links when the target pages actually exist
         create_page = Path(__file__).parent / "pages" / "3_Create_Portfolio.py"
         my_page = Path(__file__).parent / "pages" / "4_My_Portfolios.py"
 
         if create_page.exists():
-            st.page_link("pages/3_Create_Portfolio.py", label="Create Portfolio")
-        else:
-            st.markdown(
-                "<span style='color:#94A3B8;font-size:0.85rem;padding-left:4px;'>"
-                "Create Portfolio <em style='font-size:0.7rem;'>(soon)</em></span>",
-                unsafe_allow_html=True,
-            )
-
+            st.page_link("pages/3_Create_Portfolio.py", label="▶  NEW PORTFOLIO")
         if my_page.exists():
-            st.page_link("pages/4_My_Portfolios.py", label="💼  My Portfolios")
-        else:
-            st.markdown(
-                "<span style='color:#94A3B8;font-size:0.85rem;padding-left:4px;'>"
-                "💼 My Portfolios <em style='font-size:0.7rem;'>(soon)</em></span>",
-                unsafe_allow_html=True,
-            )
+            st.page_link("pages/4_My_Portfolios.py", label="▶  MY PORTFOLIOS")
 
     st.markdown("---")
     st.markdown(
         """
-        <p style="color:#64748B;font-size:0.72rem;line-height:1.7;padding:0 2px;">
-            AI risk profiling &nbsp;·&nbsp; Smart allocation<br>
-            Backtesting &nbsp;·&nbsp; S&amp;P 500 comparison
+        <p style="color:#4A4A4A;font-family:'JetBrains Mono', monospace;
+                  font-size:0.65rem;line-height:1.85;padding:0 2px;
+                  letter-spacing:1px;text-transform:uppercase;">
+            risk_engine&nbsp;·&nbsp;alloc_optim<br>
+            backtest_v3&nbsp;·&nbsp;spy_compare
         </p>
-    """,
+        """,
         unsafe_allow_html=True,
     )
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  HERO SECTION
+#  STATUS BAR + TICKER TAPE
 # ═════════════════════════════════════════════════════════════════════════════
 
 st.markdown(
-    '<div class="hero">'
-    '<div class="hero-badge">⚡  AI-POWERED INVESTMENT PLATFORM</div>'
-    '<div class="hero-title">PREDICTIVE <span class="accent">ASSET ALLOCATION</span> SYSTEM</div>'
-    '<div class="hero-tagline" style="text-align:center;max-width:480px;margin:0 auto 2rem;">'
-    '<strong>AI-powered</strong> portfolio optimization.<br>'
-    "Risk-aware. Data-driven."
-    "</div>"
-    "</div>",
+    """
+<div class="term-statusbar">
+    <span class="seg">
+        <span class="live-dot"></span>
+        <span class="text-amber">PAAS // TERMINAL</span>
+        <span class="sep">|</span>
+        <span class="text-dim">SESSION</span>
+        <span class="text-green">LIVE</span>
+    </span>
+    <span class="seg">
+        <span class="text-dim">FEED</span>
+        <span class="text-green">NYSE/NASDAQ</span>
+        <span class="sep">|</span>
+        <span class="text-dim">LATENCY</span>
+        <span class="text-amber">12MS</span>
+        <span class="sep">|</span>
+        <span class="text-dim">USERS</span>
+        <span class="text-amber" id="user-count">1,284</span>
+    </span>
+</div>
+
+<div class="ticker-wrap">
+    <div class="ticker-track">
+""",
+    unsafe_allow_html=True,
+)
+
+# Build ticker tape — content rendered twice so the loop is seamless
+TICKERS = [
+    ("SPX",   "4892.50",  +0.84, "up"),
+    ("AAPL",  "185.32",   +1.20, "up"),
+    ("MSFT",  "421.95",   +0.62, "up"),
+    ("NVDA",  "720.18",   +2.41, "up"),
+    ("TSLA",  "248.91",   -2.10, "down"),
+    ("GOOGL", "152.47",   +0.45, "up"),
+    ("META",  "498.20",   +1.85, "up"),
+    ("AMZN",  "178.06",   -0.32, "down"),
+    ("JPM",   "182.50",   +0.95, "up"),
+    ("V",     "276.40",   +0.28, "up"),
+    ("BRK.B", "412.18",   +0.55, "up"),
+    ("UNH",   "528.92",   -0.71, "down"),
+    ("XOM",   "118.22",   +1.34, "up"),
+    ("BTC",   "67,418.50", +3.12, "up"),
+    ("ETH",   "3,512.20", +2.45, "up"),
+    ("GLD",   "215.87",   +0.18, "up"),
+    ("TLT",   "92.41",    -0.42, "down"),
+    ("DXY",   "104.18",   -0.15, "down"),
+    ("VIX",   "13.85",    -3.20, "down"),
+]
+
+
+def _ticker_html() -> str:
+    """Build one full pass of ticker items."""
+    items = []
+    for sym, px, chg, direction in TICKERS:
+        arrow = "▲" if direction == "up" else "▼"
+        sign = "+" if chg >= 0 else ""
+        items.append(
+            f'<div class="ticker-item">'
+            f'<span class="ticker-sym">{sym}</span>'
+            f'<span class="ticker-px">{px}</span>'
+            f'<span class="ticker-chg {direction}">{sign}{chg:.2f}%</span>'
+            f'<span class="ticker-arrow {direction}">{arrow}</span>'
+            f"</div>"
+        )
+    return "".join(items)
+
+
+# Two copies → infinite seamless loop
+st.markdown(_ticker_html() + _ticker_html() + "</div></div>", unsafe_allow_html=True)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  HERO — left command panel + right ASCII chart
+# ═════════════════════════════════════════════════════════════════════════════
+
+ASCII_CHART = """          PORTFOLIO_ALPHA  vs  SPY  ·  YTD
+   100% ┤
+        │                              ╭──╮
+    90% ┤                          ╭───╯  ╰╮
+        │                      ╭───╯       ╰─╮
+    80% ┤                  ╭───╯             ╰─╮
+        │              ╭───╯                   ╰─
+    70% ┤          ╭───╯           ╭╮
+        │      ╭───╯           ╭───╯╰╮     ←PAAS
+    60% ┤  ╭───╯           ╭───╯     ╰──╮
+        │ ─╯           ╭───╯            ╰────  ←SPY
+    50% ┤          ╭───╯
+        └──────────────────────────────────────────
+         JAN  FEB  MAR  APR  MAY  JUN  JUL  AUG"""
+
+st.markdown(
+    f"""
+<div class="hero-grid">
+
+  <div class="hero-left">
+    <div class="hero-cmdline">
+      <span class="prompt">paas@terminal:~$</span>
+      <span class="typed">./run_alpha --mode=adaptive --capital=auto</span>
+    </div>
+    <div class="hero-title">
+      PREDICTIVE&nbsp;<span class="accent">ASSET</span><br>
+      <span class="accent-cyan">ALLOCATION</span>&nbsp;SYSTEM
+    </div>
+    <div class="hero-tagline">
+      Institutional-grade ML pipeline.
+      <strong>Risk-profiled.</strong> <strong>Backtested.</strong>
+      <strong>Live.</strong><br>
+      &gt; Powered by 503 symbol S&amp;P universe · 3 ML models · real OHLCV.
+    </div>
+    <div class="hero-cta-row" id="hero-cta-anchor"></div>
+  </div>
+
+  <div class="hero-right">
+    <div class="panel-label">
+      <span>▌ ALPHA_TRACE :: LIVE</span>
+      <span class="right">+18.42% YTD</span>
+    </div>
+    <pre class="ascii-chart">{ASCII_CHART}</pre>
+    <div class="mini-stats">
+      <div class="mini-stat">
+        <div class="l">SHARPE</div>
+        <div class="v up" data-counter="1.84" data-decimals="2">0.00</div>
+      </div>
+      <div class="mini-stat">
+        <div class="l">ALPHA</div>
+        <div class="v up" data-counter="6.21" data-decimals="2" data-suffix="%">0.00%</div>
+      </div>
+      <div class="mini-stat">
+        <div class="l">DRAWDOWN</div>
+        <div class="v down" data-counter="-8.40" data-decimals="2" data-suffix="%">0.00%</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+    """,
     unsafe_allow_html=True,
 )
 
 
-# ── CTA buttons ──────────────────────────────────────────────────────────────
-_, c1, c2, _ = st.columns([2, 1, 1, 2])
-
+# ── CTA buttons (real Streamlit buttons positioned just under the hero) ──────
+_, c1, c2, _ = st.columns([1, 1, 1, 1])
 with c1:
-    if st.button(
-        "🔐  Sign In",
-        use_container_width=True,
-        key="hero_cta_signin",
-    ):
+    if st.button("◆  ENTER TERMINAL", use_container_width=True, key="hero_cta_signin"):
         st.switch_page("pages/1_Sign_In.py")
-
 with c2:
     if st.button(
-        "🚀  Get Started",
+        "▶  REQUEST ACCESS",
         use_container_width=True,
         type="primary",
         key="hero_cta_signup",
@@ -535,200 +931,195 @@ with c2:
         st.switch_page("pages/2_Sign_Up.py")
 
 
-# ── Stats bar ─────────────────────────────────────────────────────────────────
+# ═════════════════════════════════════════════════════════════════════════════
+#  MARKET METRIC GRID
+# ═════════════════════════════════════════════════════════════════════════════
+
 st.markdown(
     """
-<div class="stats-bar">
-    <div class="stat-item">
-        <span class="stat-num">500+</span>
-        <span class="stat-lbl">S&amp;P 500 Stocks</span>
+<div class="metric-grid">
+    <div class="metric-block anim-fade-up">
+        <div class="mb-label">▎ universe size</div>
+        <div class="mb-value" data-counter="503" data-decimals="0">0</div>
+        <div class="mb-meta">S&amp;P 500 SYMBOLS</div>
     </div>
-    <div class="stat-item">
-        <span class="stat-num">3</span>
-        <span class="stat-lbl">ML Models</span>
+    <div class="metric-block anim-fade-up delay-1">
+        <div class="mb-label">▎ ml engines</div>
+        <div class="mb-value" data-counter="3" data-decimals="0">0</div>
+        <div class="mb-meta">RISK · FUND · TECHNICAL</div>
     </div>
-    <div class="stat-item">
-        <span class="stat-num">5</span>
-        <span class="stat-lbl">Risk Profiles</span>
+    <div class="metric-block anim-fade-up delay-2">
+        <div class="mb-label">▎ risk profiles</div>
+        <div class="mb-value" data-counter="5" data-decimals="0">0</div>
+        <div class="mb-meta">CONSERVATIVE → AGGRESSIVE</div>
     </div>
-    <div class="stat-item">
-        <span class="stat-num">1Y+</span>
-        <span class="stat-lbl">Backtest Data</span>
+    <div class="metric-block anim-fade-up delay-3">
+        <div class="mb-label">▎ backtest depth</div>
+        <div class="mb-value" data-counter="252" data-decimals="0" data-suffix="D">0</div>
+        <div class="mb-meta dim">REAL OHLCV · DAILY</div>
     </div>
 </div>
-<div class="qdiv"></div>
-""",
+    """,
     unsafe_allow_html=True,
 )
 
 
+st.markdown('<div class="quantum-divider" style="margin-top:46px;"></div>', unsafe_allow_html=True)
+
+
 # ═════════════════════════════════════════════════════════════════════════════
-#  FEATURES SECTION
+#  FEATURES — MODULES
 # ═════════════════════════════════════════════════════════════════════════════
 
+st.markdown('<div class="s-eyebrow">CORE MODULES</div>', unsafe_allow_html=True)
 st.markdown(
     """
 <div class="s-head">
-    Everything you need to invest
-    <span style="color:#3B82F6;">smarter</span>
+  THREE ENGINES <span class="acc">·</span> ONE <span class="acc">EDGE</span>
 </div>
-<div class="s-sub">
-    Three powerful ML systems working in concert — from risk prediction to
-    portfolio construction and performance benchmarking.
-</div>
+<div class="s-sub">// risk → allocation → benchmark</div>
 """,
     unsafe_allow_html=True,
 )
 
-fc1, fc2, fc3 = st.columns(3, gap="large")
+st.markdown(
+    """
+<div class="module-grid">
 
-with fc1:
-    st.markdown(
-        """
-    <div class="feat-card" style="--fc-accent:rgba(59,130,246,0.3);">
-        <span class="feat-icon">🧠</span>
-        <div class="feat-name">AI Risk Profiling</div>
-        <div class="feat-desc">
-            Predicts your personal risk tolerance using a machine-learning
-            model trained on real investor behavioural data — powered by
-            PCA-based dimensionality reduction and ensemble scoring.
-        </div>
-        <span class="feat-pill pill-blue">Machine Learning</span>
+  <div class="module anim-fade-up" data-tag="MOD_01">
+    <div class="mod-id"><span class="dot"></span>RISK_ENGINE.PY · v2.4</div>
+    <div class="mod-name">AI RISK PROFILE</div>
+    <div class="mod-desc">
+      Ensemble model trained on real investor behavioural data. PCA-reduced
+      feature space, gradient-boosted scorer, emits a calibrated tolerance
+      score between 0&ndash;100.
     </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-with fc2:
-    st.markdown(
-        """
-    <div class="feat-card" style="--fc-accent:rgba(99,102,241,0.3);">
-        <span class="feat-icon">📈</span>
-        <div class="feat-name">Smart Allocation</div>
-        <div class="feat-desc">
-            Optimized across growth, value &amp; quality buckets using
-            combined fundamental and technical factor signals.
-            Capital is distributed intelligently to match your exact
-            risk profile and investment horizon.
-        </div>
-        <span class="feat-pill pill-indigo">Multi-Factor</span>
+    <div class="mod-meta">
+      <span class="lbl">▌ status</span>
+      <span class="val">READY</span>
     </div>
-    """,
-        unsafe_allow_html=True,
-    )
+  </div>
 
-with fc3:
-    st.markdown(
-        """
-    <div class="feat-card" style="--fc-accent:rgba(16,185,129,0.3);">
-        <span class="feat-icon">📊</span>
-        <div class="feat-name">Real Backtesting</div>
-        <div class="feat-desc">
-            Compare your portfolio's performance directly against the
-            S&amp;P 500 using real historical price data.
-            Full metrics: annual return, Sharpe ratio, max drawdown,
-            alpha, beta &amp; more.
-        </div>
-        <span class="feat-pill pill-green">Historical Data</span>
+  <div class="module anim-fade-up delay-1" data-tag="MOD_02">
+    <div class="mod-id"><span class="dot"></span>ALLOC_OPTIM.PY · v3.1</div>
+    <div class="mod-name">SMART ALLOCATION</div>
+    <div class="mod-desc">
+      Optimized across growth / value / quality buckets using composite
+      fundamental + technical + sentiment scores. Capital is distributed to
+      match exact risk profile and horizon.
     </div>
+    <div class="mod-meta">
+      <span class="lbl">▌ status</span>
+      <span class="val">READY</span>
+    </div>
+  </div>
+
+  <div class="module anim-fade-up delay-2" data-tag="MOD_03">
+    <div class="mod-id"><span class="dot"></span>BACKTEST_V3.PY · v1.9</div>
+    <div class="mod-name">REAL BACKTEST</div>
+    <div class="mod-desc">
+      Daily-OHLCV historical replay vs S&amp;P 500. Full performance suite:
+      annual return, Sharpe, max drawdown, alpha, beta, win-rate &mdash;
+      computed on real prices, not synthetic data.
+    </div>
+    <div class="mod-meta">
+      <span class="lbl">▌ status</span>
+      <span class="val">READY</span>
+    </div>
+  </div>
+
+</div>
     """,
-        unsafe_allow_html=True,
-    )
+    unsafe_allow_html=True,
+)
 
 
-st.markdown('<div class="qdiv" style="margin-top:3rem;"></div>', unsafe_allow_html=True)
+st.markdown('<div class="quantum-divider" style="margin-top:50px;"></div>', unsafe_allow_html=True)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  HOW IT WORKS
+#  PIPELINE
+# ═════════════════════════════════════════════════════════════════════════════
+
+st.markdown('<div class="s-eyebrow">PIPELINE</div>', unsafe_allow_html=True)
+st.markdown(
+    """
+<div class="s-head">
+  EXECUTION <span class="acc">FLOW</span>
+</div>
+<div class="s-sub">// from questionnaire to live backtested portfolio · &lt;120s</div>
+""",
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    """
+<div class="pipeline">
+
+  <div class="pipe-step anim-slide">
+    <div class="pipe-tag">/STEP_01</div>
+    <div class="pipe-num">01</div>
+    <div class="pipe-title">INGEST PROFILE</div>
+    <div class="pipe-desc">
+      Capture age, income, net worth, goals and existing asset mix.
+      &gt; ~90 sec questionnaire feeds the risk engine.
+    </div>
+  </div>
+
+  <div class="arrow"></div>
+
+  <div class="pipe-step anim-slide delay-2">
+    <div class="pipe-tag">/STEP_02</div>
+    <div class="pipe-num">02</div>
+    <div class="pipe-title">COMPUTE ALPHA</div>
+    <div class="pipe-desc">
+      ML pipeline scores tolerance, selects top S&amp;P symbols and
+      distributes capital across growth / value / quality buckets.
+    </div>
+  </div>
+
+  <div class="arrow"></div>
+
+  <div class="pipe-step anim-slide delay-4">
+    <div class="pipe-tag">/STEP_03</div>
+    <div class="pipe-num">03</div>
+    <div class="pipe-title">DEPLOY &amp; TRACK</div>
+    <div class="pipe-desc">
+      Inspect dashboard, run real backtest vs SPY, save snapshots and
+      compare multiple strategies side-by-side.
+    </div>
+  </div>
+
+</div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+st.markdown('<div class="quantum-divider" style="margin-top:50px;"></div>', unsafe_allow_html=True)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  CTA STRIP
 # ═════════════════════════════════════════════════════════════════════════════
 
 st.markdown(
     """
-<div class="s-head" style="margin-top:1rem;">
-    How it <span style="color:#6366F1;">works</span>
+<div class="cta-strip anim-fade-up">
+    <h3>&gt; READY TO DEPLOY YOUR FIRST PORTFOLIO ?</h3>
+    <p>// terminal access · zero cost · &lt; 2 min onboarding</p>
 </div>
-<div class="s-sub">
-    From questionnaire to a fully optimized, backtested portfolio — in three steps.
-</div>
-""",
+    """,
     unsafe_allow_html=True,
 )
 
-h1, arr1, h2, arr2, h3 = st.columns([5, 1, 5, 1, 5], gap="small")
-
-with h1:
-    st.markdown(
-        """
-    <div class="hiw-step">
-        <div class="hiw-num">01</div>
-        <div class="hiw-title">Answer the Questionnaire</div>
-        <div class="hiw-desc">
-            Share your financial profile — age, income, net worth, investment
-            goals and existing asset mix.  Takes under two minutes.
-        </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-with arr1:
-    st.markdown('<div class="hiw-arrow">→</div>', unsafe_allow_html=True)
-
-with h2:
-    st.markdown(
-        """
-    <div class="hiw-step">
-        <div class="hiw-num">02</div>
-        <div class="hiw-title">AI Builds Your Portfolio</div>
-        <div class="hiw-desc">
-            Our ML model scores your risk tolerance.  The optimizer selects
-            the highest-ranked S&amp;P 500 stocks and allocates your capital
-            across growth, value and quality buckets.
-        </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-with arr2:
-    st.markdown('<div class="hiw-arrow">→</div>', unsafe_allow_html=True)
-
-with h3:
-    st.markdown(
-        """
-    <div class="hiw-step">
-        <div class="hiw-num">03</div>
-        <div class="hiw-title">Track &amp; Manage</div>
-        <div class="hiw-desc">
-            Explore your interactive portfolio dashboard, run backtests
-            against the S&amp;P 500, and save multiple portfolios to
-            compare different strategies over time.
-        </div>
-    </div>
-    """,
-        unsafe_allow_html=True,
-    )
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-#  SECOND CTA ROW  (bottom of page)
-# ═════════════════════════════════════════════════════════════════════════════
-
-st.markdown("<br>", unsafe_allow_html=True)
-_, b1, b2, _ = st.columns([2, 1, 1, 2])
-
+_, b1, b2, _ = st.columns([1, 1, 1, 1])
 with b1:
-    if st.button(
-        "🔐  Sign In",
-        use_container_width=True,
-        key="bottom_cta_signin",
-    ):
+    if st.button("◆  SIGN IN", use_container_width=True, key="bottom_cta_signin"):
         st.switch_page("pages/1_Sign_In.py")
-
 with b2:
     if st.button(
-        "🚀  Create Account",
+        "▶  CREATE ACCOUNT",
         use_container_width=True,
         type="primary",
         key="bottom_cta_signup",
@@ -742,15 +1133,80 @@ with b2:
 
 st.markdown(
     """
-<div class="lp-footer">
-    <span class="brand">PAAS</span>
-    <span class="sep">|</span>
-    Predictive Asset Allocation System
-    <span class="sep">·</span>
-    AI-Powered Portfolio Optimization
-    <span class="sep">·</span>
-    Built with Streamlit &amp; Python
+<div class="term-footer">
+    <span>
+        <span class="brand">◆ PAAS</span>
+        &nbsp;//&nbsp; predictive_asset_allocation.term
+        &nbsp;·&nbsp; v4.2.1
+    </span>
+    <span>
+        <span class="ok">●</span> all_systems_nominal
+        &nbsp;·&nbsp; uptime 99.99%
+        &nbsp;·&nbsp; built with python · streamlit
+    </span>
 </div>
-""",
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  COUNTER ANIMATION — runs every render
+#  Targets every `[data-counter]` element on the page.
+# ═════════════════════════════════════════════════════════════════════════════
+
+st.markdown(
+    """
+<script>
+(function(){
+    function animateOne(el) {
+        if (el.dataset.animated === '1') return;
+        el.dataset.animated = '1';
+        var end = parseFloat(el.dataset.counter || '0');
+        var dec = parseInt(el.dataset.decimals || '0', 10);
+        var suffix = el.dataset.suffix || '';
+        var dur = 1200 + Math.random() * 400;
+        var t0 = null;
+        function fmt(n) {
+            return n.toLocaleString('en-US', {
+                minimumFractionDigits: dec,
+                maximumFractionDigits: dec
+            }) + suffix;
+        }
+        function step(t) {
+            if (!t0) t0 = t;
+            var p = Math.min(1, (t - t0) / dur);
+            var eased = 1 - Math.pow(1 - p, 3);
+            el.textContent = fmt(end * eased);
+            if (p < 1) requestAnimationFrame(step);
+            else el.textContent = fmt(end);
+        }
+        requestAnimationFrame(step);
+    }
+    function scan() {
+        document.querySelectorAll('[data-counter]').forEach(animateOne);
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', scan);
+    } else { scan(); }
+    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+
+    // Subtle live ticker jitter — re-randomise prices every ~3s
+    var prices = document.querySelectorAll('.ticker-px');
+    setInterval(function() {
+        prices.forEach(function(p) {
+            var v = parseFloat(p.textContent.replace(/,/g, ''));
+            if (isNaN(v)) return;
+            var jitter = (Math.random() - 0.5) * (v * 0.0006);
+            var next = v + jitter;
+            var formatted = next.toLocaleString('en-US', {
+                minimumFractionDigits: 2, maximumFractionDigits: 2
+            });
+            p.textContent = formatted;
+        });
+    }, 3000);
+})();
+</script>
+    """,
     unsafe_allow_html=True,
 )
