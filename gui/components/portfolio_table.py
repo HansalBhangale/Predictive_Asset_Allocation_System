@@ -98,7 +98,8 @@ def render_holdings_table(portfolio: dict):
         display_data = []
         for _, row in df.iterrows():
             sentiment = row.get('sentiment_score', 50)
-            
+            if pd.isna(sentiment):
+                sentiment = 50
             # Determine sentiment label and emoji
             if sentiment > 55:
                 sentiment_emoji = "🟢"

@@ -15,7 +15,7 @@ Mirrors the core flow of app.py with three additions:
 import os
 import sys
 from pathlib import Path
-
+from composite.regime import detect_market_regime
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
@@ -141,7 +141,13 @@ def _render_sidebar() -> None:
         )
 
         st.markdown("---")
-
+        st.toggle(
+            "MACRO REGIME TILTING",
+            value=True,
+            key="use_regime",
+            help="Dynamically shifts Fundamental/Technical weights and adds a 25% defensive cash/T-bill sleeve in Risk-Off regimes.",
+        )
+        st.markdown("---")
         if st.button("◆  TERMINATE SESSION", use_container_width=True):
             for key in [
                 "user_id",
@@ -163,6 +169,7 @@ def _init_session_state() -> None:
         "backtest_result": None,
         "run_portfolio": False,
         "portfolio_saved": False,
+        "regime_info": None,
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -195,12 +202,37 @@ def _generate_portfolio(user_inputs) -> None:
     risk_score = predict_risk_score(features, risk_model, feature_names or [])
     st.session_state.risk_score = risk_score
 
-    # ── Step 3 · Build portfolio ─────────────────────────────────────────
+    # ── Step 3 · Load prices & detect live macro regime ──────────────────
+    daily_prices, spy_daily = load_daily_prices()
+    use_regime = st.session_state.get("use_regime", True)
+
+    if use_regime and not spy_daily.empty:
+        regime_info = detect_market_regime(spy_daily)
+    else:
+        regime_info = {
+            "regime": "Neutral",
+            "fund_weight": 0.50,
+            "tech_weight": 0.50,
+            "equity_exposure": 1.00,
+            "sma200_ratio": 1.0,
+            "vol_63d": 0.15,
+            "dd_126d": 0.0,
+        }
+    st.session_state.regime_info = regime_info
+
+    # ── Step 4 · Build portfolio with regime-adjusted exposure ───────────
+    eq_exp = regime_info["equity_exposure"]
+    equity_capital = user_inputs["capital"] * eq_exp
+    cash_capital = user_inputs["capital"] - equity_capital
+
     portfolio = build_investor_portfolio(
         risk_score=risk_score,
-        capital=user_inputs["capital"],
+        capital=equity_capital,
         use_enhanced=True,
         use_sentiment=True,
+        fund_weight=regime_info["fund_weight"],
+        tech_weight=regime_info["tech_weight"],
+        equity_exposure=regime_info["equity_exposure"],
     )
 
     if "error" in portfolio:
@@ -210,13 +242,9 @@ def _generate_portfolio(user_inputs) -> None:
         return
 
     st.session_state.portfolio_result = portfolio
-    # A new portfolio was generated — reset the "already saved" flag so the
-    # save button becomes active again.
     st.session_state.portfolio_saved = False
 
-    # ── Step 4 · Calculate real backtest ─────────────────────────────────
-    daily_prices, spy_daily = load_daily_prices()
-
+    # ── Step 5 · Calculate real backtest ─────────────────────────────────
     if not daily_prices.empty and not spy_daily.empty:
         backtest = calculate_real_backtest(
             portfolio=portfolio,
@@ -228,6 +256,21 @@ def _generate_portfolio(user_inputs) -> None:
     else:
         st.session_state.backtest_result = None
 
+def _render_regime_section(regime_info: dict | None) -> None:
+    """Render the live Macro Regime status bar."""
+    if not regime_info:
+        return
+    render_section_header("MACRO REGIME")
+    r_name = regime_info["regime"].upper()
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("REGIME", r_name)
+    c2.metric("SPY / 200-SMA", f"{regime_info['sma200_ratio']:.2f}x")
+    c3.metric("63D REALIZED VOL", f"{regime_info['vol_63d']:.1%}")
+    c4.metric(
+        "MODEL BLEND / EQ",
+        f"{int(regime_info['fund_weight']*100)}/{int(regime_info['tech_weight']*100)} · {regime_info['equity_exposure']:.0%}",
+    )
+    st.markdown('<div class="quantum-divider"></div>', unsafe_allow_html=True)
 
 def _render_risk_section(
     risk_score: float, category: str, equity_pct: float, buckets
@@ -651,9 +694,9 @@ def main() -> None:
         params = get_enhanced_investor_params(risk_score)
         bucket_config = get_bucket_config(risk_score)
         category = params.get("category", "Unknown")
-        equity_pct = params.get("base_equity", 0) * 100
+        equity_pct = portfolio.get("equity_weight", params.get("base_equity", 0) * 100)
         buckets = bucket_config.get("buckets", [])
-
+        _render_regime_section(st.session_state.get("regime_info"))
         _render_risk_section(risk_score, category, equity_pct, buckets)
         _render_allocation_section(portfolio)
         _render_performance_section(backtest, portfolio, user_inputs["capital"])

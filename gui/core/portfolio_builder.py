@@ -163,6 +163,9 @@ def build_investor_portfolio(
     use_enhanced: bool = True,
     max_stocks: int = 10,
     use_sentiment: bool = True,
+    fund_weight: float = 0.50,
+    tech_weight: float = 0.50,
+    equity_exposure: float = 1.00,
 ) -> Dict:
     """
     Build a complete portfolio for an investor.
@@ -209,9 +212,11 @@ def build_investor_portfolio(
     # Step 2: Compute composite scores
     with st.spinner("Computing composite scores..."):
         composite_df = compute_composite_scores(
-            fund_scores, 
-            tech_scores, 
-            sentiment_scores=sentiment_scores if sentiment_scores else None
+            fund_scores,
+            tech_scores,
+            sentiment_scores=sentiment_scores if sentiment_scores else None,
+            fund_weight=fund_weight,
+            tech_weight=tech_weight,
         )
     
     if composite_df is None or composite_df.empty:
@@ -274,7 +279,10 @@ def build_investor_portfolio(
         bond_scores = load_bond_scores()
         allowed_bond_etfs = get_bond_buckets(risk_score)
         equity_pct, bond_pct, cash_pct = get_investor_allocation(risk_score)
-        
+        if equity_exposure < 1.0:
+            trimmed_equity = equity_pct * (1.0 - equity_exposure)
+            equity_pct = equity_pct * equity_exposure
+            cash_pct = cash_pct + trimmed_equity
         eligible_bonds = bond_scores[bond_scores.index.isin(allowed_bond_etfs)] if not bond_scores.empty else pd.Series(dtype=float)
         
         if eligible_bonds.empty and not bond_scores.empty:
@@ -328,7 +336,8 @@ def build_investor_portfolio(
     sentiments = fetch_portfolio_sentiments(stock_tickers, bond_tickers)
     
     for alloc in all_allocations:
-        alloc['sentiment_score'] = sentiments.get(alloc['ticker'], 50.0)
+        s_val = sentiments.get(alloc['ticker'], 50.0)
+        alloc['sentiment_score'] = 50.0 if pd.isna(s_val) else float(s_val)
     
     # Recalculate amounts based on actual allocations
     total_equity = sum(a['capital_allocated'] for a in stock_allocations)

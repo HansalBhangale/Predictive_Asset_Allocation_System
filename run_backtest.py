@@ -13,6 +13,7 @@ import pickle
 import numpy as np
 import pandas as pd
 from pathlib import Path
+from composite.regime import detect_market_regime
 import warnings
 import argparse
 
@@ -146,13 +147,184 @@ def compute_spy_returns(spy_daily):
     return df.reset_index(drop=True)
 
 
+def compute_quarterly_forward_returns(daily_prices, quarters):
+    """Compute non-overlapping quarter-to-quarter returns from q_end[i] to q_end[i+1]."""
+    daily_prices = daily_prices.copy()
+    daily_prices['date'] = pd.to_datetime(daily_prices['date'])
+    daily_prices = daily_prices.sort_values(['ticker', 'date'])
+
+    rows = []
+    for ticker, grp in daily_prices.groupby('ticker'):
+        dates = grp['date'].values
+        prices = grp['adj_close'].values
+        for i in range(len(quarters) - 1):
+            q_start = np.datetime64(quarters[i])
+            q_end = np.datetime64(quarters[i + 1])
+
+            idx_s = np.searchsorted(dates, q_start, side='right') - 1
+            idx_e = np.searchsorted(dates, q_end, side='right') - 1
+            if idx_s < 0 or idx_e <= idx_s:
+                continue
+
+            p_start, p_end = prices[idx_s], prices[idx_e]
+            if p_start > 0 and not np.isnan(p_start) and not np.isnan(p_end):
+                rows.append({
+                    'ticker': ticker,
+                    'q_str': quarters[i].strftime('%Y-%m-%d'),
+                    'fwd_return_q': (p_end / p_start) - 1.0,
+                })
+
+    return pd.DataFrame(rows, columns=['ticker', 'q_str', 'fwd_return_q'])
+
+
+def compute_spy_quarterly_returns(spy_daily, quarters):
+    """Compute SPY non-overlapping quarter-to-quarter returns."""
+    spy = spy_daily.copy()
+    spy['date'] = pd.to_datetime(spy['date'])
+    spy = spy.sort_values('date')
+    dates = spy['date'].values
+    prices = spy['adj_close'].values
+
+    out = {}
+    for i in range(len(quarters) - 1):
+        q_start = np.datetime64(quarters[i])
+        q_end = np.datetime64(quarters[i + 1])
+        idx_s = np.searchsorted(dates, q_start, side='right') - 1
+        idx_e = np.searchsorted(dates, q_end, side='right') - 1
+        if idx_s >= 0 and idx_e > idx_s and prices[idx_s] > 0:
+            out[quarters[i].strftime('%Y-%m-%d')] = (prices[idx_e] / prices[idx_s]) - 1.0
+    return out
+
+
+def compute_institutional_metrics(q_returns, turnovers=None):
+    """Compute CAGR, Vol, Sharpe, Sortino, Max Drawdown, Calmar from quarterly net returns."""
+    rets = np.array([r for r in q_returns if not np.isnan(r)], dtype=float)
+    n = len(rets)
+    if n == 0:
+        return None
+
+    equity = np.concatenate([[1.0], np.cumprod(1.0 + rets)])
+    years = n / 4.0
+    cagr = (equity[-1] ** (1.0 / years)) - 1.0
+    ann_vol = np.std(rets, ddof=1) * np.sqrt(4.0) if n > 1 else 0.0
+    sharpe = (np.mean(rets) * 4.0) / (ann_vol + 1e-10)
+
+    downside = rets[rets < 0]
+    downside_vol = np.sqrt(np.mean(downside ** 2)) * np.sqrt(4.0) if len(downside) > 0 else 0.0
+    sortino = (np.mean(rets) * 4.0) / (downside_vol + 1e-10) if downside_vol > 0 else np.inf
+
+    running_max = np.maximum.accumulate(equity)
+    drawdowns = (equity / running_max) - 1.0
+    max_dd = float(np.min(drawdowns))
+    calmar = cagr / abs(max_dd) if max_dd < 0 else np.inf
+
+    return {
+        'quarters': n,
+        'total_return': equity[-1] - 1.0,
+        'cagr': cagr,
+        'ann_vol': ann_vol,
+        'sharpe': sharpe,
+        'sortino': sortino,
+        'max_dd': max_dd,
+        'calmar': calmar,
+        'win_rate': float(np.mean(rets > 0)),
+        'avg_turnover': float(np.mean(turnovers)) if turnovers else 0.0,
+    }
+
+
+def compute_factor_attribution(q_returns, quarters, daily_prices, spy_daily):
+    """
+    Regress quarterly net returns on market (SPY) + any available factor ETFs
+    in daily_prices (e.g., MTUM, VLUE/VTV, QUAL, IWM/VB) to estimate annualized alpha.
+    """
+    rets = np.asarray(q_returns, dtype=float)
+    q_strs = [pd.Timestamp(q).strftime('%Y-%m-%d') for q in quarters[:-1]]
+    n = min(len(rets), len(q_strs))
+    if n < 8:
+        return None
+
+    y = rets[:n]
+    valid = ~np.isnan(y)
+
+    # Market factor (SPY quarterly return)
+    spy_q = compute_spy_quarterly_returns(spy_daily, quarters[: n + 1])
+    mkt = np.array([spy_q.get(qs, np.nan) for qs in q_strs[:n]], dtype=float)
+    valid &= ~np.isnan(mkt)
+
+    factor_cols = {'Mkt-RF (SPY)': mkt}
+    candidate_tickers = {
+        'Mom (MTUM)': ['MTUM'],
+        'Val (VLUE/VTV)': ['VLUE', 'VTV'],
+        'Qual (QUAL)': ['QUAL'],
+        'Size (IWM/VB)': ['IWM', 'VB'],
+    }
+
+    if daily_prices is not None and len(daily_prices) > 0:
+        dp = daily_prices.copy()
+        dp['date'] = pd.to_datetime(dp['date'])
+        available_tickers = set(dp['ticker'].unique())
+        for label, tickers in candidate_tickers.items():
+            match = next((t for t in tickers if t in available_tickers), None)
+            if match:
+                sub = dp[dp['ticker'] == match].sort_values('date')
+                dates = sub['date'].values
+                prices = sub['adj_close'].values
+                f_vals = []
+                for i in range(n):
+                    idx_s = np.searchsorted(dates, np.datetime64(quarters[i]), side='right') - 1
+                    idx_e = np.searchsorted(dates, np.datetime64(quarters[i + 1]), side='right') - 1
+                    if idx_s >= 0 and idx_e > idx_s and prices[idx_s] > 0:
+                        f_vals.append((prices[idx_e] / prices[idx_s]) - 1.0)
+                    else:
+                        f_vals.append(np.nan)
+                arr = np.array(f_vals, dtype=float)
+                if np.sum(~np.isnan(arr[valid])) >= 8:
+                    valid &= ~np.isnan(arr)
+                    factor_cols[label] = arr
+
+    y_clean = y[valid]
+    m_obs = len(y_clean)
+    X_factors = np.column_stack([factor_cols[k][valid] for k in factor_cols])
+    X = np.column_stack([np.ones(m_obs), X_factors])  # intercept = quarterly alpha
+
+    k_params = X.shape[1]
+    if m_obs <= k_params + 1:
+        return None
+
+    beta_hat, _, _, _ = np.linalg.lstsq(X, y_clean, rcond=None)
+    resid = y_clean - (X @ beta_hat)
+    s2 = float(np.sum(resid ** 2)) / (m_obs - k_params)
+    cov_beta = s2 * np.linalg.pinv(X.T @ X)
+    se_beta = np.sqrt(np.maximum(np.diag(cov_beta), 1e-16))
+
+    q_alpha = float(beta_hat[0])
+    ann_alpha = ((1.0 + q_alpha) ** 4.0) - 1.0
+    t_alpha = q_alpha / float(se_beta[0])
+
+    ss_tot = float(np.sum((y_clean - np.mean(y_clean)) ** 2))
+    r2 = 1.0 - (float(np.sum(resid ** 2)) / ss_tot) if ss_tot > 0 else 0.0
+
+    betas = {}
+    for idx, fname in enumerate(factor_cols.keys(), start=1):
+        betas[fname] = float(beta_hat[idx])
+
+    return {
+        'obs': m_obs,
+        'ann_alpha': ann_alpha,
+        't_alpha': t_alpha,
+        'r2': r2,
+        'betas': betas,
+    }
+
 def run_backtest(
     daily_prices,
     fundamental_df,
     spy_daily,
     risk_model_path,
     capital=100_000,
-    ablation_constant: bool = False
+    ablation_constant: bool = False,
+    cost_bps: float = 10.0,
+    use_regime: bool = False,
 ):
     """
     Full backtest: for each quarter, build portfolios and compute 1-year returns.
@@ -181,6 +353,9 @@ def run_backtest(
     quarters = sorted(fundamental_df['quarter_end'].dt.to_period('Q').unique())
     quarters = [q.to_timestamp(how='end') for q in quarters]
     quarters = [q for q in quarters if q >= pd.Timestamp('2022-01-01')]
+    q_fwd_returns = compute_quarterly_forward_returns(daily_prices, quarters)
+    q_ret_lookup = q_fwd_returns.set_index(['ticker', 'q_str'])['fwd_return_q'].to_dict()
+    spy_q_lookup = compute_spy_quarterly_returns(spy_daily, quarters)
 
     # Investor profiles
     profiles = {
@@ -188,6 +363,13 @@ def run_backtest(
         'Moderate': {'risk_score': 50, 'buckets': [2, 3]},
         'Aggressive': {'risk_score': 85, 'buckets': [4, 5]},
     }
+
+    q_net_returns = {name: [] for name in profiles}
+    q_turnovers = {name: [] for name in profiles}
+    prev_weights = {name: {} for name in profiles}
+    spy_q_returns = []
+    regime_counts = {'Risk-On': 0, 'Neutral': 0, 'Risk-Off': 0}
+    cash_q_ret = 0.0075  # ~3.0% annualized T-bill/cash proxy for defensive sleeve
 
     # For each quarter, generate predictions and build portfolios
     print(f"\n  Backtesting {len(quarters)} quarters...")
@@ -242,7 +424,24 @@ def run_backtest(
             continue
 
         # Compute composite scores
-        composite_df = compute_composite_scores(fund_scores, tech_scores)
+        if use_regime:
+            regime_info = detect_market_regime(hist_spy)
+            regime_counts[regime_info['regime']] += 1
+            eq_exp = regime_info['equity_exposure']
+            print(
+                f"    Regime: {regime_info['regime']} "
+                f"(SPY/SMA200={regime_info['sma200_ratio']:.2f}, "
+                f"Vol63d={regime_info['vol_63d']:.1%}, EqExp={eq_exp:.0%})"
+            )
+            composite_df = compute_composite_scores(
+                fund_scores,
+                tech_scores,
+                fund_weight=regime_info['fund_weight'],
+                tech_weight=regime_info['tech_weight'],
+            )
+        else:
+            eq_exp = 1.00
+            composite_df = compute_composite_scores(fund_scores, tech_scores)
         if ablation_constant:
             composite_df['composite_score'] = 0.5
             composite_df = composite_df.sample(frac=1, random_state=42).reset_index(drop=True)
@@ -260,10 +459,43 @@ def run_backtest(
             portfolio = build_portfolio(
                 composite_df, stock_risk, params['risk_score'], capital, top_n_per_bucket=10
             )
-
             if 'error' in portfolio or not portfolio.get('allocations'):
                 portfolio_returns[name].append(np.nan)
+                q_net_returns[name].append(np.nan)
                 continue
+
+            # Quarterly mark-to-market return + transaction cost drag
+            q_end_str = pd.Timestamp(q_end).strftime('%Y-%m-%d')
+            curr_w = {a['ticker']: a['weight_pct'] / 100.0 for a in portfolio['allocations']}
+            w_sum = sum(curr_w.values())
+            if w_sum > 0:
+                curr_w = {k: v / w_sum for k, v in curr_w.items()}
+
+            # Scale equity weights by eq_exp so turnover captures moving into/out of cash
+            eff_w = {k: v * eq_exp for k, v in curr_w.items()}
+            if prev_weights[name]:
+                all_t = set(eff_w) | set(prev_weights[name])
+                traded_vol = sum(abs(eff_w.get(t, 0.0) - prev_weights[name].get(t, 0.0)) for t in all_t)
+                one_way_to = 0.5 * traded_vol
+                tx_cost = traded_vol * (cost_bps / 10_000.0)
+                q_turnovers[name].append(one_way_to)
+            else:
+                tx_cost = 0.0
+            prev_weights[name] = eff_w
+
+            q_gross, q_w_tot = 0.0, 0.0
+            for ticker, w in curr_w.items():
+                r_q = q_ret_lookup.get((ticker, q_end_str), np.nan)
+                if not np.isnan(r_q):
+                    q_gross += w * r_q
+                    q_w_tot += w
+
+            if q_w_tot > 0:
+                eq_sleeve_ret = q_gross / q_w_tot
+                net_q_ret = (eq_exp * eq_sleeve_ret) + ((1.0 - eq_exp) * cash_q_ret) - tx_cost
+                q_net_returns[name].append(net_q_ret)
+            else:
+                q_net_returns[name].append(np.nan)
 
             # Compute portfolio return
             port_ret = 0.0
@@ -299,6 +531,7 @@ def run_backtest(
             spy_returns_list.append(spy_ret_match.iloc[0]['spy_return_1y'])
         else:
             spy_returns_list.append(np.nan)
+        spy_q_returns.append(spy_q_lookup.get(q_end_str, np.nan))
 
         quarter_labels.append(q_end.strftime('%Y-%m'))
 
@@ -366,6 +599,44 @@ def run_backtest(
         print(f"    Win Rate:             {np.mean(spy_rets_arr > 0):.0%}")
 
     print("\n" + "=" * 80)
+    print("\n" + "=" * 80)
+    print(f" INSTITUTIONAL MARK-TO-MARKET SUMMARY (Quarterly Rebalance, {cost_bps:.0f} bps/side)")
+    print("=" * 80)
+    print(f"  {'Profile':<14} {'CAGR':>8} {'Vol':>8} {'Sharpe':>8} {'Sortino':>8} {'MaxDD':>9} {'Calmar':>8} {'Turnover':>9}")
+    print("  " + "-" * 76)
+
+    for name in profiles:
+        m = compute_institutional_metrics(q_net_returns[name], q_turnovers[name])
+        if m:
+            print(
+                f"  {name:<14} {m['cagr']:>+7.2%} {m['ann_vol']:>7.2%} "
+                f"{m['sharpe']:>8.2f} {m['sortino']:>8.2f} {m['max_dd']:>+8.2%} "
+                f"{m['calmar']:>8.2f} {m['avg_turnover']:>8.1%}"
+            )
+
+    m_spy = compute_institutional_metrics(spy_q_returns)
+    if m_spy:
+        print(
+            f"  {'S&P 500':<14} {m_spy['cagr']:>+7.2%} {m_spy['ann_vol']:>7.2%} "
+            f"{m_spy['sharpe']:>8.2f} {m_spy['sortino']:>8.2f} {m_spy['max_dd']:>+8.2%} "
+            f"{m_spy['calmar']:>8.2f} {'0.0%':>9}"
+        )
+    print("=" * 80)
+    print("\n" + "=" * 80)
+    print(" FACTOR ATTRIBUTION SUMMARY (Quarterly Net Returns)")
+    print("=" * 80)
+    print(f"  {'Profile':<14} {'Ann Alpha':>10} {'t-stat':>8} {'R²':>7}  Factor Betas")
+    print("  " + "-" * 76)
+
+    for name in profiles:
+        fa = compute_factor_attribution(q_net_returns[name], quarters, daily_prices, spy_daily)
+        if fa:
+            beta_str = ", ".join(f"{k.split()[0]}={v:+.2f}" for k, v in fa['betas'].items())
+            print(
+                f"  {name:<14} {fa['ann_alpha']:>+9.2%} {fa['t_alpha']:>8.2f} "
+                f"{fa['r2']:>7.2f}  {beta_str}"
+            )
+    print("=" * 80)
 
 def main():
     """Run the backtest."""
@@ -374,6 +645,8 @@ def main():
         '--ablation-constant', action='store_true',
         help='Replace ML composite scores with constant 0.5 to isolate bucketing/optimizer effect',
     )
+    parser.add_argument('--cost-bps', type=float, default=10.0, help='Transaction cost in bps per side (default: 10)')
+    parser.add_argument('--use-regime', action='store_true', help='Enable point-in-time macro regime tilting & defensive sleeve')
     args = parser.parse_args()
 
     print("\n" + "=" * 80)
@@ -405,6 +678,8 @@ def main():
         risk_model_path='risk prediction/risk_tolerance_model.pkl',
         capital=100_000,
         ablation_constant=args.ablation_constant,
+        cost_bps=args.cost_bps,
+        use_regime=args.use_regime,
     )
     
 
