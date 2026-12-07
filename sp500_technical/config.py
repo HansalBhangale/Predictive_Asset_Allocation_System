@@ -146,6 +146,21 @@ TECH_SECTOR_NORM_COLS = [
 ]
 
 # =============================================================================
+# Cross-Sectional Rank & Sector-Relative Technical Features
+# =============================================================================
+
+TECH_CROSS_SECTIONAL_COLS = [
+    'momentum_12m_1m',
+    'momentum_6m_1m',
+    'momentum_1m',
+    'high_52w_ratio',
+    'price_sma_200_ratio',
+    'vol_60d',
+    'max_drawdown_252d',
+    'rsi_14',
+]
+
+# =============================================================================
 # Columns to Exclude from Features (identifiers, dates, targets)
 # =============================================================================
 
@@ -153,6 +168,8 @@ TECH_EXCLUDE_COLS = [
     'ticker', 'sector', 'quarter_end', 'quarter_label',
     'year', 'quarter',
     'excess_return_1y', 'excess_return_3y',
+    'excess_return_3m', 'excess_return_3m_rank',
+    'fwd_return_3m', 'spy_fwd_3m',
     'excess_return_1y_rank', 'excess_return_3y_rank',
     'fwd_return_1y', 'fwd_return_3y',
     'spy_fwd_return_1y', 'spy_fwd_return_3y',

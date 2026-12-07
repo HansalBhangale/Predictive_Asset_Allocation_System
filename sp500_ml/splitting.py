@@ -263,7 +263,7 @@ def walk_forward_cv(
         X_val = X_val.fillna(medians)
 
         # Quick model (no tuning, no feature pruning for speed)
-        model = LightGBMModel(target_col='excess_return_1y')
+        model = LightGBMModel(target_col=train_target_col)
         model.fit(X_train, y_train, X_val=X_val, y_val=y_val, tune=False)
 
         # Evaluate on validation set

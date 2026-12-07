@@ -29,8 +29,8 @@ from typing import Dict, Optional
 #   2. Technical model's top decile spread is 28% — much stronger signal.
 # Sentiment is OFF until A/B validation clears the 0.01 IC bar (see
 # tools/sentiment_ab.py).
-DEFAULT_FUND_WEIGHT      = 0.25
-DEFAULT_TECH_WEIGHT      = 0.75
+DEFAULT_FUND_WEIGHT      = 0.50
+DEFAULT_TECH_WEIGHT      = 0.50
 DEFAULT_SENTIMENT_WEIGHT = 0.00
 
 
