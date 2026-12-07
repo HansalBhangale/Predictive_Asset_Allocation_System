@@ -5,11 +5,10 @@ Clips outliers, computes sector z-scores, merges with target variables.
 
 import pandas as pd
 import numpy as np
-from typing import Dict, List, Optional
+from typing import List
 
 from .config import (
-    TECH_CLIP_BOUNDS, TECH_SECTOR_NORM_COLS, TECH_EXCLUDE_COLS,
-    ALL_TECH_FEATURES,
+    TECH_CLIP_BOUNDS, TECH_SECTOR_NORM_COLS, ALL_TECH_FEATURES,
 )
 
 
@@ -37,31 +36,23 @@ def clip_outliers(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def compute_sector_zscores(df: pd.DataFrame) -> pd.DataFrame:
-    """Compute z-scores strictly within (sector, quarter_end) — point-in-time.
-
-    Previously grouped by (sector, year), which let a Q1 row see Q4 of the
-    same year. Grouping by quarter_end ensures only same-day peers feed the
-    z-score.
-    """
+    """Compute point-in-time z-scores within (sector, calendar quarter)."""
     df = df.copy()
-
     if 'sector' not in df.columns or 'quarter_end' not in df.columns:
-        print("  WARNING: Missing 'sector' or 'quarter_end' columns. Skipping sector normalization.")
+        print("  WARNING: Missing 'sector' or 'quarter_end'. Skipping sector normalization.")
         return df
+
+    df['_cal_q'] = pd.to_datetime(df['quarter_end']).dt.to_period('Q')
 
     for col in TECH_SECTOR_NORM_COLS:
         if col not in df.columns:
             continue
-
         zscore_col = f'{col}_sector_zscore'
+        df[zscore_col] = df.groupby(['sector', '_cal_q'])[col].transform(
+            lambda x: (x - x.mean()) / (x.std() + 1e-8) if x.notna().sum() >= 3 else 0.0
+        ).clip(-5, 5)
 
-        df[zscore_col] = df.groupby(['sector', 'quarter_end'])[col].transform(
-            lambda x: (x - x.mean()) / (x.std() + 1e-8)
-        )
-
-        df[zscore_col] = df[zscore_col].clip(-5, 5)
-
-    return df
+    return df.drop(columns=['_cal_q'])
 
 
 def merge_with_targets(
@@ -113,33 +104,9 @@ def merge_with_targets(
 
 
 def get_feature_columns(df: pd.DataFrame) -> List[str]:
-    """
-    Get list of feature columns for the technical model.
-
-    Includes all technical features + sector z-score variants.
-    Excludes identifiers, dates, and target columns.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Preprocessed technical DataFrame
-
-    Returns
-    -------
-    List[str]
-        Feature column names
-    """
-    exclude_set = set(TECH_EXCLUDE_COLS)
-
-    feature_cols = []
-    for col in df.columns:
-        if col in exclude_set:
-            continue
-        if col in ['sector', 'quarter_label']:
-            continue
-        feature_cols.append(col)
-
-    return feature_cols
+    """Return technical feature columns using a strict allow-list."""
+    allowed = set(ALL_TECH_FEATURES) | {f'{c}_sector_zscore' for c in TECH_SECTOR_NORM_COLS}
+    return [col for col in df.columns if col in allowed]
 
 
 def preprocess_technical_data(

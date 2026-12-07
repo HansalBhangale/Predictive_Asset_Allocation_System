@@ -73,25 +73,24 @@ def compute_features(df: pd.DataFrame) -> pd.DataFrame:
     growth_parts = []
     for ticker, group in result.groupby("ticker"):
         g = group.copy()
-        
-        # Revenue growth
-        if "revenue" in g.columns:
-            g["revenue_qoq_growth"] = _pct_change_periods(g["revenue"], 1)
-            g["revenue_yoy_growth"] = _pct_change_periods(g["revenue"], 4)
-        
-        # Net Income growth
-        if "net_income" in g.columns:
-            g["net_income_yoy_growth"] = _pct_change_periods(g["net_income"], 4)
-        
-        # Operating Income growth
-        if "operating_income" in g.columns:
-            g["operating_income_yoy_growth"] = _pct_change_periods(g["operating_income"], 4)
-        
-        # Total Assets growth
-        if "total_assets" in g.columns:
-            g["total_assets_yoy_growth"] = _pct_change_periods(g["total_assets"], 4)
-        
-        growth_parts.append(g)
+        g["_q_period"] = pd.to_datetime(g["quarter_end"]).dt.to_period("Q")
+        g = g.drop_duplicates(subset=["_q_period"]).set_index("_q_period").sort_index()
+        full_idx = pd.period_range(g.index.min(), g.index.max(), freq="Q")
+        g_full = g.reindex(full_idx)
+
+        if "revenue" in g_full.columns:
+            g_full["revenue_qoq_growth"] = _pct_change_periods(g_full["revenue"], 1)
+            g_full["revenue_yoy_growth"] = _pct_change_periods(g_full["revenue"], 4)
+        if "net_income" in g_full.columns:
+            g_full["net_income_yoy_growth"] = _pct_change_periods(g_full["net_income"], 4)
+        if "operating_income" in g_full.columns:
+            g_full["operating_income_yoy_growth"] = _pct_change_periods(g_full["operating_income"], 4)
+        if "total_assets" in g_full.columns:
+            g_full["total_assets_yoy_growth"] = _pct_change_periods(g_full["total_assets"], 4)
+
+        # Keep only originally observed quarters
+        g_out = g_full.loc[g.index].reset_index(drop=True)
+        growth_parts.append(g_out)
     
     result = pd.concat(growth_parts, ignore_index=True)
     
@@ -125,10 +124,10 @@ def compute_features(df: pd.DataFrame) -> pd.DataFrame:
     # Financial Health Indicators
     # ═══════════════════════════════════════════════════════════
     
-    # Debt-to-Equity = Total Liabilities / Stockholders' Equity
-    if "total_liabilities" in result.columns and "stockholders_equity" in result.columns:
+    # Debt-to-Equity = Total Debt / Stockholders' Equity
+    if "total_debt" in result.columns and "stockholders_equity" in result.columns:
         result["debt_to_equity"] = _safe_divide(
-            result["total_liabilities"], result["stockholders_equity"]
+            result["total_debt"], result["stockholders_equity"]
         )
     
     # Current Ratio = Current Assets / Current Liabilities

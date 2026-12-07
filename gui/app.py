@@ -1,11 +1,9 @@
 """
-PAAS — Bloomberg Terminal Landing Page
-======================================
+PAAS — Predictive Asset Allocation Landing Page
+================================================
 
 Entry point for the Streamlit multi-page application.
-Built as a live trading terminal: boot sequence, scrolling ticker tape,
-animated market grid, typewriter hero, scroll-reveal modules, animated
-counters, and a status-line footer.
+Presents the platform's research workflow and portfolio capabilities.
 """
 
 import sys
@@ -57,7 +55,7 @@ st.markdown(get_custom_css(), unsafe_allow_html=True)
 LANDING_CSS = """
 <style>
 /* ════════════════════════════════════════════════════════════════════
-   TOP STATUS BAR  •  fake live system bar
+   TOP STATUS BAR  •  platform summary
 ════════════════════════════════════════════════════════════════════ */
 .term-statusbar {
     display: flex;
@@ -75,46 +73,25 @@ LANDING_CSS = """
     margin: 0 0 14px;
     animation: fadeIn 0.4s ease both;
 }
-.term-statusbar .live-dot {
-    display: inline-block;
-    width: 8px; height: 8px;
-    background: var(--green);
-    border-radius: 50%;
-    margin-right: 8px;
-    box-shadow: 0 0 10px var(--green);
-    animation: blink 1.4s steps(2) infinite;
-}
 .term-statusbar .seg { display: inline-flex; align-items: center; gap: 6px; }
 .term-statusbar .sep { margin: 0 14px; color: var(--text-dimmer); }
 
 /* ════════════════════════════════════════════════════════════════════
-   TICKER TAPE  •  infinite horizontal scroll
+   PLATFORM SUMMARY STRIP
 ════════════════════════════════════════════════════════════════════ */
 .ticker-wrap {
-    overflow: hidden;
     border-top: 1px solid var(--border-amber);
     border-bottom: 1px solid var(--border-amber);
     background: rgba(0,0,0,0.95);
     padding: 10px 0;
     margin: 0 0 30px;
-    position: relative;
 }
-.ticker-wrap::before, .ticker-wrap::after {
-    content: '';
-    position: absolute; top: 0; bottom: 0;
-    width: 80px;
-    z-index: 2;
-    pointer-events: none;
-}
-.ticker-wrap::before { left: 0;  background: linear-gradient(90deg, #000, transparent); }
-.ticker-wrap::after  { right: 0; background: linear-gradient(-90deg, #000, transparent); }
-
 .ticker-track {
-    display: inline-flex;
-    white-space: nowrap;
-    animation: tickerScroll 50s linear infinite;
+    display: flex;
+    width: 100%;
+    justify-content: space-around;
+    flex-wrap: wrap;
 }
-.ticker-track:hover { animation-play-state: paused; }
 .ticker-item {
     display: inline-flex;
     align-items: center;
@@ -127,10 +104,6 @@ LANDING_CSS = """
 }
 .ticker-sym  { color: var(--amber); font-weight: 700; letter-spacing: 1.5px; }
 .ticker-px   { color: var(--text); font-weight: 500; }
-.ticker-chg.up   { color: var(--green); }
-.ticker-chg.down { color: var(--red); }
-.ticker-arrow.up   { color: var(--green); }
-.ticker-arrow.down { color: var(--red); }
 
 /* ════════════════════════════════════════════════════════════════════
    HERO  •  command prompt + typewriter title
@@ -235,7 +208,7 @@ LANDING_CSS = """
     animation: fadeUp 0.7s ease 0.7s both;
 }
 
-/* RIGHT  •  ASCII chart with live ticking */
+/* RIGHT  •  platform capabilities */
 .hero-right {
     padding: 24px;
     border: 1px solid var(--border-amber);
@@ -256,15 +229,6 @@ LANDING_CSS = """
     display: flex; justify-content: space-between; align-items: center;
 }
 .hero-right .panel-label .right { color: var(--green); }
-.hero-right .ascii-chart {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.75rem;
-    line-height: 1.5;
-    color: var(--green);
-    white-space: pre;
-    text-shadow: 0 0 6px rgba(0,255,102,0.35);
-    animation: flicker 6s linear infinite;
-}
 .hero-right .mini-stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -294,7 +258,7 @@ LANDING_CSS = """
 .hero-right .mini-stat .v.down  { color: var(--red);   text-shadow: 0 0 8px rgba(255,51,102,0.4); }
 
 /* ════════════════════════════════════════════════════════════════════
-   MARKET METRIC GRID  •  4 animated counters
+   PRODUCT CAPABILITY GRID
 ════════════════════════════════════════════════════════════════════ */
 .metric-grid {
     display: grid;
@@ -593,7 +557,7 @@ LANDING_CSS = """
 }
 
 /* ════════════════════════════════════════════════════════════════════
-   FOOTER  •  fake terminal status line
+   FOOTER  •  platform information
 ════════════════════════════════════════════════════════════════════ */
 .term-footer {
     margin-top: 50px;
@@ -660,7 +624,7 @@ st.markdown(LANDING_CSS, unsafe_allow_html=True)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  BOOT OVERLAY  (fires once per session)
+#  PLATFORM INTRO  (fires once per session)
 # ═════════════════════════════════════════════════════════════════════════════
 
 if not st.session_state.get("_boot_done"):
@@ -669,11 +633,11 @@ if not st.session_state.get("_boot_done"):
         """
 <div id="paas-boot">
     <div class="boot-logo">◆ &nbsp; P A A S &nbsp; ◆</div>
-    <div class="boot-line">[ OK ] BIOS check ............................ <span style="color:#00FF66">PASS</span></div>
-    <div class="boot-line">[ OK ] Loading risk_model.pkl ................ <span style="color:#00FF66">READY</span></div>
-    <div class="boot-line">[ OK ] Mounting sp500_universe ............... <span style="color:#00FF66">503 SYMBOLS</span></div>
-    <div class="boot-line">[ OK ] Establishing market data feed ......... <span style="color:#00FF66">LIVE</span></div>
-    <div class="boot-line ok">&gt; PAAS TERMINAL READY — PRESS ANY KEY</div>
+    <div class="boot-line">Fundamental and technical signals</div>
+    <div class="boot-line">Historical market data</div>
+    <div class="boot-line">Investor risk profiling</div>
+    <div class="boot-line">Portfolio construction and scenario analysis</div>
+    <div class="boot-line ok">Predictive Asset Allocation System</div>
 </div>
         """,
         unsafe_allow_html=True,
@@ -699,15 +663,11 @@ with st.sidebar:
             &gt; predictive_alloc.term
         </p>
         <div style="
-            display:flex;align-items:center;gap:6px;
             font-family:'JetBrains Mono', monospace;
-            font-size:0.62rem;color:#00FF66;letter-spacing:2px;
+            font-size:0.62rem;color:#7A7A7A;letter-spacing:2px;
             margin-bottom:14px;text-transform:uppercase;
         ">
-            <span style="display:inline-block;width:7px;height:7px;border-radius:50%;
-                background:#00FF66;box-shadow:0 0 8px #00FF66;
-                animation:blink 1.4s steps(2) infinite;"></span>
-            SESSION ACTIVE
+            PORTFOLIO RESEARCH WORKFLOW
         </div>
         """,
         unsafe_allow_html=True,
@@ -771,109 +731,51 @@ with st.sidebar:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  STATUS BAR + TICKER TAPE
+#  PLATFORM SUMMARY
 # ═════════════════════════════════════════════════════════════════════════════
 
 st.markdown(
     """
 <div class="term-statusbar">
     <span class="seg">
-        <span class="live-dot"></span>
-        <span class="text-amber">PAAS // TERMINAL</span>
+        <span class="text-amber">PAAS // RESEARCH PLATFORM</span>
         <span class="sep">|</span>
-        <span class="text-dim">SESSION</span>
-        <span class="text-green">LIVE</span>
+        <span class="text-dim">WORKFLOW</span>
+        <span class="text-green">DATA · SIGNALS · ALLOCATION</span>
     </span>
     <span class="seg">
-        <span class="text-dim">FEED</span>
-        <span class="text-green">NYSE/NASDAQ</span>
+        <span class="text-dim">INPUTS</span>
+        <span class="text-green">SEC FILINGS · HISTORICAL PRICES</span>
         <span class="sep">|</span>
-        <span class="text-dim">LATENCY</span>
-        <span class="text-amber">12MS</span>
-        <span class="sep">|</span>
-        <span class="text-dim">USERS</span>
-        <span class="text-amber" id="user-count">1,284</span>
+        <span class="text-dim">OUTPUT</span>
+        <span class="text-amber">RISK-AWARE PORTFOLIOS</span>
     </span>
 </div>
 
 <div class="ticker-wrap">
     <div class="ticker-track">
+        <div class="ticker-item"><span class="ticker-sym">FUNDAMENTALS</span><span class="ticker-px">SEC filing features</span></div>
+        <div class="ticker-item"><span class="ticker-sym">TECHNICALS</span><span class="ticker-px">Historical market signals</span></div>
+        <div class="ticker-item"><span class="ticker-sym">RISK</span><span class="ticker-px">Monte Carlo scenarios</span></div>
+        <div class="ticker-item"><span class="ticker-sym">PORTFOLIO</span><span class="ticker-px">Risk-profiled allocations</span></div>
+    </div>
+</div>
 """,
     unsafe_allow_html=True,
 )
 
-# Build ticker tape — content rendered twice so the loop is seamless
-TICKERS = [
-    ("SPX",   "4892.50",  +0.84, "up"),
-    ("AAPL",  "185.32",   +1.20, "up"),
-    ("MSFT",  "421.95",   +0.62, "up"),
-    ("NVDA",  "720.18",   +2.41, "up"),
-    ("TSLA",  "248.91",   -2.10, "down"),
-    ("GOOGL", "152.47",   +0.45, "up"),
-    ("META",  "498.20",   +1.85, "up"),
-    ("AMZN",  "178.06",   -0.32, "down"),
-    ("JPM",   "182.50",   +0.95, "up"),
-    ("V",     "276.40",   +0.28, "up"),
-    ("BRK.B", "412.18",   +0.55, "up"),
-    ("UNH",   "528.92",   -0.71, "down"),
-    ("XOM",   "118.22",   +1.34, "up"),
-    ("BTC",   "67,418.50", +3.12, "up"),
-    ("ETH",   "3,512.20", +2.45, "up"),
-    ("GLD",   "215.87",   +0.18, "up"),
-    ("TLT",   "92.41",    -0.42, "down"),
-    ("DXY",   "104.18",   -0.15, "down"),
-    ("VIX",   "13.85",    -3.20, "down"),
-]
-
-
-def _ticker_html() -> str:
-    """Build one full pass of ticker items."""
-    items = []
-    for sym, px, chg, direction in TICKERS:
-        arrow = "▲" if direction == "up" else "▼"
-        sign = "+" if chg >= 0 else ""
-        items.append(
-            f'<div class="ticker-item">'
-            f'<span class="ticker-sym">{sym}</span>'
-            f'<span class="ticker-px">{px}</span>'
-            f'<span class="ticker-chg {direction}">{sign}{chg:.2f}%</span>'
-            f'<span class="ticker-arrow {direction}">{arrow}</span>'
-            f"</div>"
-        )
-    return "".join(items)
-
-
-# Two copies → infinite seamless loop
-st.markdown(_ticker_html() + _ticker_html() + "</div></div>", unsafe_allow_html=True)
-
-
 # ═════════════════════════════════════════════════════════════════════════════
-#  HERO — left command panel + right ASCII chart
+#  HERO — platform overview
 # ═════════════════════════════════════════════════════════════════════════════
-
-ASCII_CHART = """          PORTFOLIO_ALPHA  vs  SPY  ·  YTD
-   100% ┤
-        │                              ╭──╮
-    90% ┤                          ╭───╯  ╰╮
-        │                      ╭───╯       ╰─╮
-    80% ┤                  ╭───╯             ╰─╮
-        │              ╭───╯                   ╰─
-    70% ┤          ╭───╯           ╭╮
-        │      ╭───╯           ╭───╯╰╮     ←PAAS
-    60% ┤  ╭───╯           ╭───╯     ╰──╮
-        │ ─╯           ╭───╯            ╰────  ←SPY
-    50% ┤          ╭───╯
-        └──────────────────────────────────────────
-         JAN  FEB  MAR  APR  MAY  JUN  JUL  AUG"""
 
 st.markdown(
-    f"""
+    """
 <div class="hero-grid">
 
   <div class="hero-left">
     <div class="hero-cmdline">
-      <span class="prompt">paas@terminal:~$</span>
-      <span class="typed">./run_alpha --mode=adaptive --capital=auto</span>
+      <span class="prompt">paas@workspace:~$</span>
+      <span class="typed">./run_composite.py --profile moderate</span>
     </div>
     <div class="hero-title">
       PREDICTIVE&nbsp;<span class="accent">ASSET</span><br>
@@ -881,31 +783,30 @@ st.markdown(
     </div>
     <div class="hero-tagline">
       Institutional-grade ML pipeline.
-      <strong>Risk-profiled.</strong> <strong>Backtested.</strong>
-      <strong>Live.</strong><br>
-      &gt; Powered by 503 symbol S&amp;P universe · 3 ML models · real OHLCV.
+      <strong>Risk-profiled.</strong> <strong>Data-driven.</strong>
+      <strong>Transparent.</strong><br>
+      &gt; Fundamental and technical signals · historical market data · risk-aware allocation.
     </div>
     <div class="hero-cta-row" id="hero-cta-anchor"></div>
   </div>
 
   <div class="hero-right">
     <div class="panel-label">
-      <span>▌ ALPHA_TRACE :: LIVE</span>
-      <span class="right">+18.42% YTD</span>
+      <span>▌ PLATFORM WORKFLOW</span>
+      <span class="right">RESEARCH TO ALLOCATION</span>
     </div>
-    <pre class="ascii-chart">{ASCII_CHART}</pre>
     <div class="mini-stats">
       <div class="mini-stat">
-        <div class="l">SHARPE</div>
-        <div class="v up" data-counter="1.84" data-decimals="2">0.00</div>
+        <div class="l">FUNDAMENTAL</div>
+        <div class="v">Company data</div>
       </div>
       <div class="mini-stat">
-        <div class="l">ALPHA</div>
-        <div class="v up" data-counter="6.21" data-decimals="2" data-suffix="%">0.00%</div>
+        <div class="l">TECHNICAL</div>
+        <div class="v">Market signals</div>
       </div>
       <div class="mini-stat">
-        <div class="l">DRAWDOWN</div>
-        <div class="v down" data-counter="-8.40" data-decimals="2" data-suffix="%">0.00%</div>
+        <div class="l">RISK</div>
+        <div class="v">Scenario analysis</div>
       </div>
     </div>
   </div>
@@ -932,31 +833,31 @@ with c2:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  MARKET METRIC GRID
+#  PRODUCT CAPABILITIES
 # ═════════════════════════════════════════════════════════════════════════════
 
 st.markdown(
     """
 <div class="metric-grid">
     <div class="metric-block anim-fade-up">
-        <div class="mb-label">▎ universe size</div>
-        <div class="mb-value" data-counter="503" data-decimals="0">0</div>
-        <div class="mb-meta">S&amp;P 500 SYMBOLS</div>
+        <div class="mb-label">▎ fundamentals</div>
+        <div class="mb-value">Company data</div>
+        <div class="mb-meta">SEC FILING FEATURES</div>
     </div>
     <div class="metric-block anim-fade-up delay-1">
-        <div class="mb-label">▎ ml engines</div>
-        <div class="mb-value" data-counter="3" data-decimals="0">0</div>
-        <div class="mb-meta">RISK · FUND · TECHNICAL</div>
+        <div class="mb-label">▎ technicals</div>
+        <div class="mb-value">Market signals</div>
+        <div class="mb-meta">HISTORICAL PRICE FEATURES</div>
     </div>
     <div class="metric-block anim-fade-up delay-2">
-        <div class="mb-label">▎ risk profiles</div>
-        <div class="mb-value" data-counter="5" data-decimals="0">0</div>
-        <div class="mb-meta">CONSERVATIVE → AGGRESSIVE</div>
+        <div class="mb-label">▎ risk analysis</div>
+        <div class="mb-value">Scenario analysis</div>
+        <div class="mb-meta">MONTE CARLO PROJECTIONS</div>
     </div>
     <div class="metric-block anim-fade-up delay-3">
-        <div class="mb-label">▎ backtest depth</div>
-        <div class="mb-value" data-counter="252" data-decimals="0" data-suffix="D">0</div>
-        <div class="mb-meta dim">REAL OHLCV · DAILY</div>
+        <div class="mb-label">▎ allocation</div>
+        <div class="mb-value">Risk-profiled</div>
+        <div class="mb-meta dim">EQUITY · BONDS · CASH</div>
     </div>
 </div>
     """,
@@ -987,7 +888,7 @@ st.markdown(
 <div class="module-grid">
 
   <div class="module anim-fade-up" data-tag="MOD_01">
-    <div class="mod-id"><span class="dot"></span>RISK_ENGINE.PY · v2.4</div>
+    <div class="mod-id"><span class="dot"></span>RISK PROFILING</div>
     <div class="mod-name">AI RISK PROFILE</div>
     <div class="mod-desc">
       Ensemble model trained on real investor behavioural data. PCA-reduced
@@ -995,36 +896,35 @@ st.markdown(
       score between 0&ndash;100.
     </div>
     <div class="mod-meta">
-      <span class="lbl">▌ status</span>
-      <span class="val">READY</span>
+      <span class="lbl">WORKFLOW</span>
+      <span class="val">PROFILE</span>
     </div>
   </div>
 
   <div class="module anim-fade-up delay-1" data-tag="MOD_02">
-    <div class="mod-id"><span class="dot"></span>ALLOC_OPTIM.PY · v3.1</div>
+    <div class="mod-id"><span class="dot"></span>PORTFOLIO DESIGN</div>
     <div class="mod-name">SMART ALLOCATION</div>
     <div class="mod-desc">
       Optimized across growth / value / quality buckets using composite
-      fundamental + technical + sentiment scores. Capital is distributed to
+      fundamental + technical scores. Sentiment is excluded until validated. Capital is distributed to
       match exact risk profile and horizon.
     </div>
     <div class="mod-meta">
-      <span class="lbl">▌ status</span>
-      <span class="val">READY</span>
+      <span class="lbl">SIGNALS</span>
+      <span class="val">FUNDAMENTAL · TECHNICAL</span>
     </div>
   </div>
 
   <div class="module anim-fade-up delay-2" data-tag="MOD_03">
-    <div class="mod-id"><span class="dot"></span>BACKTEST_V3.PY · v1.9</div>
-    <div class="mod-name">REAL BACKTEST</div>
+    <div class="mod-id"><span class="dot"></span>HISTORICAL ANALYSIS</div>
+    <div class="mod-name">PORTFOLIO REVIEW</div>
     <div class="mod-desc">
-      Daily-OHLCV historical replay vs S&amp;P 500. Full performance suite:
-      annual return, Sharpe, max drawdown, alpha, beta, win-rate &mdash;
-      computed on real prices, not synthetic data.
+      Review portfolio behavior against market history and explore
+      risk scenarios using available price data.
     </div>
     <div class="mod-meta">
-      <span class="lbl">▌ status</span>
-      <span class="val">READY</span>
+      <span class="lbl">ANALYSIS</span>
+      <span class="val">HISTORICAL · SCENARIO</span>
     </div>
   </div>
 
@@ -1047,7 +947,7 @@ st.markdown(
 <div class="s-head">
   EXECUTION <span class="acc">FLOW</span>
 </div>
-<div class="s-sub">// from questionnaire to live backtested portfolio · &lt;120s</div>
+<div class="s-sub">// investor profile → model signals → portfolio analysis</div>
 """,
     unsafe_allow_html=True,
 )
@@ -1062,7 +962,7 @@ st.markdown(
     <div class="pipe-title">INGEST PROFILE</div>
     <div class="pipe-desc">
       Capture age, income, net worth, goals and existing asset mix.
-      &gt; ~90 sec questionnaire feeds the risk engine.
+      Questionnaire responses inform the investor risk profile.
     </div>
   </div>
 
@@ -1071,10 +971,10 @@ st.markdown(
   <div class="pipe-step anim-slide delay-2">
     <div class="pipe-tag">/STEP_02</div>
     <div class="pipe-num">02</div>
-    <div class="pipe-title">COMPUTE ALPHA</div>
+    <div class="pipe-title">RANK SIGNALS</div>
     <div class="pipe-desc">
-      ML pipeline scores tolerance, selects top S&amp;P symbols and
-      distributes capital across growth / value / quality buckets.
+      Combine fundamental and technical forecasts, apply risk buckets,
+      and distribute capital according to the selected profile.
     </div>
   </div>
 
@@ -1083,10 +983,10 @@ st.markdown(
   <div class="pipe-step anim-slide delay-4">
     <div class="pipe-tag">/STEP_03</div>
     <div class="pipe-num">03</div>
-    <div class="pipe-title">DEPLOY &amp; TRACK</div>
+    <div class="pipe-title">REVIEW &amp; COMPARE</div>
     <div class="pipe-desc">
-      Inspect dashboard, run real backtest vs SPY, save snapshots and
-      compare multiple strategies side-by-side.
+      Inspect allocations, compare portfolio scenarios, and review
+      historical performance when source data is available.
     </div>
   </div>
 
@@ -1106,8 +1006,8 @@ st.markdown('<div class="quantum-divider" style="margin-top:50px;"></div>', unsa
 st.markdown(
     """
 <div class="cta-strip anim-fade-up">
-    <h3>&gt; READY TO DEPLOY YOUR FIRST PORTFOLIO ?</h3>
-    <p>// terminal access · zero cost · &lt; 2 min onboarding</p>
+    <h3>&gt; EXPLORE RISK-AWARE PORTFOLIO DESIGN</h3>
+    <p>// create an account to use the portfolio workflow</p>
 </div>
     """,
     unsafe_allow_html=True,
@@ -1140,8 +1040,7 @@ st.markdown(
         &nbsp;·&nbsp; v4.2.1
     </span>
     <span>
-        <span class="ok">●</span> all_systems_nominal
-        &nbsp;·&nbsp; uptime 99.99%
+        Research workflow
         &nbsp;·&nbsp; built with python · streamlit
     </span>
 </div>
@@ -1150,63 +1049,3 @@ st.markdown(
 )
 
 
-# ═════════════════════════════════════════════════════════════════════════════
-#  COUNTER ANIMATION — runs every render
-#  Targets every `[data-counter]` element on the page.
-# ═════════════════════════════════════════════════════════════════════════════
-
-st.markdown(
-    """
-<script>
-(function(){
-    function animateOne(el) {
-        if (el.dataset.animated === '1') return;
-        el.dataset.animated = '1';
-        var end = parseFloat(el.dataset.counter || '0');
-        var dec = parseInt(el.dataset.decimals || '0', 10);
-        var suffix = el.dataset.suffix || '';
-        var dur = 1200 + Math.random() * 400;
-        var t0 = null;
-        function fmt(n) {
-            return n.toLocaleString('en-US', {
-                minimumFractionDigits: dec,
-                maximumFractionDigits: dec
-            }) + suffix;
-        }
-        function step(t) {
-            if (!t0) t0 = t;
-            var p = Math.min(1, (t - t0) / dur);
-            var eased = 1 - Math.pow(1 - p, 3);
-            el.textContent = fmt(end * eased);
-            if (p < 1) requestAnimationFrame(step);
-            else el.textContent = fmt(end);
-        }
-        requestAnimationFrame(step);
-    }
-    function scan() {
-        document.querySelectorAll('[data-counter]').forEach(animateOne);
-    }
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', scan);
-    } else { scan(); }
-    new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
-
-    // Subtle live ticker jitter — re-randomise prices every ~3s
-    var prices = document.querySelectorAll('.ticker-px');
-    setInterval(function() {
-        prices.forEach(function(p) {
-            var v = parseFloat(p.textContent.replace(/,/g, ''));
-            if (isNaN(v)) return;
-            var jitter = (Math.random() - 0.5) * (v * 0.0006);
-            var next = v + jitter;
-            var formatted = next.toLocaleString('en-US', {
-                minimumFractionDigits: 2, maximumFractionDigits: 2
-            });
-            p.textContent = formatted;
-        });
-    }, 3000);
-})();
-</script>
-    """,
-    unsafe_allow_html=True,
-)

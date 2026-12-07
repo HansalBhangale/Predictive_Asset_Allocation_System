@@ -30,10 +30,21 @@ class RiskScorer:
     # HELPER: percentile-rank a raw composite score → 0-100
     # ------------------------------------------------------------------
     @staticmethod
-    def _to_pct_rank(series: pd.Series) -> pd.Series:
-        """Convert a raw series to percentile rank 0-100. NaN → 50 (median risk)."""
-        ranked = series.rank(pct=True, na_option='keep') * 100
-        return ranked.fillna(50)
+    def _to_pct_rank(series: pd.Series, group_keys: Optional[pd.Series] = None) -> pd.Series:
+        """Convert to 0-100 percentile rank strictly within each quarter."""
+        if group_keys is not None:
+            ranked = series.groupby(group_keys).rank(pct=True, na_option='keep') * 100
+        else:
+            ranked = series.rank(pct=True, na_option='keep') * 100
+        return ranked.fillna(50.0)
+
+    @staticmethod
+    def _quarter_group_keys(df: pd.DataFrame) -> Optional[pd.Series]:
+        if 'quarter_label' in df.columns:
+            return df['quarter_label']
+        if 'quarter_end' in df.columns:
+            return pd.to_datetime(df['quarter_end']).dt.to_period('Q')
+        return None
 
     # ------------------------------------------------------------------
     # COMPONENT 1: Leverage Risk
@@ -57,7 +68,7 @@ class RiskScorer:
 
         # Average the raw components, then percentile-rank the composite
         composite = sum(parts) / len(parts)
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # COMPONENT 2: Liquidity Risk
@@ -77,7 +88,7 @@ class RiskScorer:
             return pd.Series(50.0, index=df.index)
 
         composite = sum(parts) / len(parts)
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # COMPONENT 3: Profitability Risk
@@ -102,7 +113,7 @@ class RiskScorer:
             return pd.Series(50.0, index=df.index)
 
         composite = sum(parts) / len(parts)
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # COMPONENT 4: Earnings Volatility
@@ -127,7 +138,7 @@ class RiskScorer:
             return pd.Series(50.0, index=df.index)
 
         composite = sum(parts) / len(parts)
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # COMPONENT 5: Valuation Risk
@@ -156,7 +167,7 @@ class RiskScorer:
             return pd.Series(50.0, index=df.index)
 
         composite = sum(parts) / len(parts)
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # COMPONENT 6: Model Uncertainty  ← FIX for Bug 1
@@ -200,7 +211,7 @@ class RiskScorer:
                 index=df.index,
             )
 
-        return self._to_pct_rank(composite)
+        return self._to_pct_rank(composite, group_keys=self._quarter_group_keys(df))
 
     # ------------------------------------------------------------------
     # PUBLIC API: fit / compute / validate  (unchanged signatures)

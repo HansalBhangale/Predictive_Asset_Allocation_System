@@ -68,10 +68,6 @@ GICS_SECTOR_MAPPING = {
     'Restaurants': 'Consumer Discretionary',
     'Leisure Facilities': 'Consumer Discretionary',
     'Leisure Products': 'Consumer Discretionary',
-    'Broadcasting': 'Consumer Discretionary',
-    'Cable & Satellite': 'Consumer Discretionary',
-    'Movies & Entertainment': 'Consumer Discretionary',
-    'Publishing': 'Consumer Discretionary',
     'Consumer Electronics': 'Consumer Discretionary',
     'Home Furnishings': 'Consumer Discretionary',
     'Housewares': 'Consumer Discretionary',
@@ -109,7 +105,6 @@ GICS_SECTOR_MAPPING = {
     'Diversified Financial Services': 'Financials',
     'Consumer Finance': 'Financials',
     'Capital Markets': 'Financials',
-    'Mortgage Real Estate Investment Trusts (REITs)': 'Financials',
     'Diversified Banks': 'Financials',
     'Regional Banks': 'Financials',
     'Thrifts & Mortgage Finance': 'Financials',
@@ -122,20 +117,10 @@ GICS_SECTOR_MAPPING = {
     'Financial Exchanges & Data': 'Financials',
     'Data Processing & Outsourced Services': 'Financials',
     'Transaction & Payment Processing Services': 'Financials',
-    'Commercial REITs': 'Financials',
-    'Diversified REITs': 'Financials',
-    'Industrial REITs': 'Financials',
-    'Office REITs': 'Financials',
-    'Residential REITs': 'Financials',
-    'Retail REITs': 'Financials',
-    'Specialized REITs': 'Financials',
-    'Health Care REITs': 'Financials',
-    'Hotel & Resort REITs': 'Financials',
     'Mortgage Finance': 'Financials',
 
     # Information Technology
     'Application Software': 'Information Technology',
-    'Data Processing & Outsourced Services': 'Information Technology',
     'Systems Software': 'Information Technology',
     'Internet Software & Services': 'Information Technology',
     'IT Consulting & Other Services': 'Information Technology',
@@ -159,7 +144,6 @@ GICS_SECTOR_MAPPING = {
     'Movies & Entertainment': 'Communication Services',
     'Publishing': 'Communication Services',
     'Interactive Media & Services': 'Communication Services',
-    'Data Processing & Outsourced Services': 'Communication Services',
 
     # Utilities
     'Electric Utilities': 'Utilities',
@@ -169,6 +153,7 @@ GICS_SECTOR_MAPPING = {
     'Independent Power Producers': 'Utilities',
 
     # Real Estate
+    'Mortgage Real Estate Investment Trusts (REITs)': 'Real Estate',
     'Commercial REITs': 'Real Estate',
     'Diversified REITs': 'Real Estate',
     'Industrial REITs': 'Real Estate',
@@ -282,17 +267,6 @@ PRICE_DERIVED_COLS = [
 # =============================================================================
 
 ALLOWED_BASE_FEATURES = [
-    # Balance sheet
-    'total_assets', 'total_liabilities', 'stockholders_equity',
-    'current_assets', 'current_liabilities', 'short_term_debt',
-    'long_term_debt', 'total_debt', 'cash_and_equivalents',
-    # Income statement
-    'revenue', 'cost_of_revenue', 'gross_profit', 'operating_income',
-    'net_income', 'ebit', 'ebitda', 'interest_expense',
-    'depreciation_amortization', 'shares_outstanding',
-    # Cash flow
-    'operating_cash_flow', 'investing_cash_flow', 'financing_cash_flow',
-    'capital_expenditures', 'free_cash_flow',
     # Profitability ratios
     'gross_margin', 'operating_margin', 'net_margin', 'roa', 'roe',
     # Liquidity / leverage
@@ -300,16 +274,13 @@ ALLOWED_BASE_FEATURES = [
     # Growth
     'revenue_qoq_growth', 'revenue_yoy_growth', 'net_income_yoy_growth',
     'operating_income_yoy_growth', 'total_assets_yoy_growth',
-    # TTM
-    'net_income_ttm', 'revenue_ttm', 'ebitda_ttm',
-    # Engineered (non-price)
+    # Engineered (scale-invariant, non-price)
     'asset_turnover', 'interest_coverage', 'cash_to_debt',
-    'earnings_quality', 'net_debt', 'leverage_ratio',
+    'earnings_quality', 'leverage_ratio',
     'capex_to_revenue', 'working_capital_ratio',
+    'fcf_to_assets', 'fcf_margin', 'cf_quality',
     # Volatility from fundamentals (NOT from stock_price)
     'revenue_growth_vol', 'net_income_vol', 'operating_margin_vol',
-    # Replacement for the price-tainted fcf_yield
-    'fcf_to_assets',
 ]
 
 # =============================================================================

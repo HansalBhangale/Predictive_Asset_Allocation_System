@@ -86,7 +86,7 @@ def fetch_market_data(
     start: str = config.DATA_START_DATE,
     batch_size: int = 20,
     delay_between_batches: float = 2.0,
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Fetch quarterly market data for a list of tickers.
     
@@ -100,11 +100,12 @@ def fetch_market_data(
         delay_between_batches: Seconds to wait between batches
         
     Returns:
-        DataFrame with columns: ticker, quarter_end, stock_price, avg_daily_volume
+        Tuple of quarterly market data and daily price history
     """
     logger.info(f"Fetching market data for {len(tickers)} tickers...")
     
     all_quarterly = []
+    all_daily = []
     
     for i in range(0, len(tickers), batch_size):
         batch = tickers[i:i + batch_size]
@@ -115,6 +116,7 @@ def fetch_market_data(
             if daily is not None and not daily.empty:
                 quarterly = _resample_to_quarterly(daily)
                 all_quarterly.append(quarterly)
+                all_daily.append(daily)
         
         # Delay between batches to be respectful to Yahoo
         if i + batch_size < len(tickers):
@@ -122,33 +124,40 @@ def fetch_market_data(
     
     if not all_quarterly:
         logger.error("No market data retrieved for any ticker")
-        return pd.DataFrame()
+        return (
+            pd.DataFrame(),
+            pd.DataFrame(columns=["ticker", "date", "Close", "Volume"]),
+        )
     
     result = pd.concat(all_quarterly, ignore_index=True)
+    daily_result = pd.concat(all_daily, ignore_index=True)
     logger.info(f"Market data: {len(result)} quarterly observations for {result['ticker'].nunique()} tickers")
     
-    return result
+    return result, daily_result
 
 
-def fetch_spy_data(start: str = config.DATA_START_DATE) -> pd.DataFrame:
+def fetch_spy_data(start: str = config.DATA_START_DATE) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Fetch quarterly S&P 500 (SPY) benchmark data for computing excess returns.
     
     Returns:
-        DataFrame with columns: quarter_end, spy_price
+        Tuple of quarterly benchmark data and daily SPY price history
     """
     logger.info("Fetching SPY benchmark data...")
     daily = _fetch_ticker_history("SPY", start=start)
     
     if daily is None or daily.empty:
         logger.error("Failed to fetch SPY data")
-        return pd.DataFrame()
+        return (
+            pd.DataFrame(),
+            pd.DataFrame(columns=["ticker", "date", "Close", "Volume"]),
+        )
     
     quarterly = _resample_to_quarterly(daily)
     quarterly = quarterly.rename(columns={"stock_price": "spy_price"})
     quarterly = quarterly[["quarter_end", "spy_price"]]
     
-    return quarterly
+    return quarterly, daily
 
 
 def compute_valuation_metrics(
@@ -176,21 +185,29 @@ def compute_valuation_metrics(
     
     df = financials_df.copy()
     df["quarter_end"] = pd.to_datetime(df["quarter_end"]).dt.normalize()
+    if "filing_date" in df.columns:
+        df["available_date"] = pd.to_datetime(df["filing_date"]).dt.normalize()
+        df["available_date"] = df["available_date"].fillna(
+            df["quarter_end"] + pd.Timedelta(days=60)
+        )
+    else:
+        df["available_date"] = df["quarter_end"] + pd.Timedelta(days=60)
     
     market_df = market_df.copy()
     market_df["quarter_end"] = pd.to_datetime(market_df["quarter_end"]).dt.normalize()
+    market_df = market_df.rename(columns={"quarter_end": "_market_date"})
     
     # Ensure matching datetime resolution for merge_asof (pandas 3.0 strict)
     common_unit = "ns"
-    df["quarter_end"] = df["quarter_end"].astype(f"datetime64[{common_unit}]")
-    market_df["quarter_end"] = market_df["quarter_end"].astype(f"datetime64[{common_unit}]")
+    df["available_date"] = df["available_date"].astype(f"datetime64[{common_unit}]")
+    market_df["_market_date"] = market_df["_market_date"].astype(f"datetime64[{common_unit}]")
     
     # Merge market data onto financials per-ticker using merge_asof
     # (avoids sorting issues with by= parameter in pandas 3.0)
     merged_parts = []
     for ticker in df["ticker"].unique():
-        df_t = df[df["ticker"] == ticker].sort_values("quarter_end").copy()
-        mkt_t = market_df[market_df["ticker"] == ticker].sort_values("quarter_end").copy()
+        df_t = df[df["ticker"] == ticker].sort_values("available_date").copy()
+        mkt_t = market_df[market_df["ticker"] == ticker].sort_values("_market_date").copy()
         
         if mkt_t.empty:
             merged_parts.append(df_t)
@@ -198,12 +215,13 @@ def compute_valuation_metrics(
         
         m = pd.merge_asof(
             df_t,
-            mkt_t[["quarter_end", "stock_price", "avg_daily_volume"]],
-            on="quarter_end",
-            direction="nearest",
-            tolerance=pd.Timedelta("45 days"),
+            mkt_t[["_market_date", "stock_price", "avg_daily_volume"]],
+            left_on="available_date",
+            right_on="_market_date",
+            direction="forward",
+            tolerance=pd.Timedelta("90 days"),
         )
-        merged_parts.append(m)
+        merged_parts.append(m.drop(columns=["_market_date"]))
     
     merged = pd.concat(merged_parts, ignore_index=True)
     

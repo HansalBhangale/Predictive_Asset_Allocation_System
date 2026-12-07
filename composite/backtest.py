@@ -65,7 +65,8 @@ def backtest_bucket(
     stock_risk_df : pd.DataFrame
         Stock risk scores with columns: ticker, risk_bucket
     returns_history : pd.DataFrame
-        Historical returns with columns: ticker, quarter_end, fwd_return_1y
+        Historical quarterly returns with columns: ticker, quarter_end,
+        and fwd_return_1q (or quarterly_return)
     bucket : int
         Risk bucket to backtest (1-5)
     top_n : int
@@ -95,6 +96,20 @@ def backtest_bucket(
     prev_weights: Optional[np.ndarray] = None
     prev_tickers: Optional[List[str]]  = None
 
+    ret_col = (
+        'fwd_return_1q'
+        if 'fwd_return_1q' in returns_history.columns
+        else 'quarterly_return'
+    )
+    returns_by_quarter = None
+    if 'ticker' in returns_history.columns:
+        if 'quarter_end' in returns_history.columns:
+            returns_by_quarter = [
+                quarter for _, quarter in returns_history.groupby('quarter_end', sort=True)
+            ]
+        else:
+            returns_by_quarter = [returns_history]
+
     for i, scores_df in enumerate(composite_scores_history):
         # Filter to eligible stocks in this bucket
         eligible = scores_df[scores_df['ticker'].isin(eligible_tickers)].copy()
@@ -117,29 +132,33 @@ def backtest_bucket(
         period_cost = turnover * one_way_cost
 
         # Get actual returns for this quarter
-        if i < len(returns_history):
+        if returns_by_quarter is not None:
+            if i >= len(returns_by_quarter):
+                continue
+            quarter_returns = returns_by_quarter[i]
+            stock_rets = quarter_returns.set_index('ticker')[ret_col]
+        elif i < len(returns_history):
             quarter_returns = returns_history.iloc[i]
-            if 'ticker' in quarter_returns.index:
-                stock_rets = quarter_returns.set_index('ticker')['fwd_return_1y']
-            else:
-                stock_rets = quarter_returns
+            stock_rets = quarter_returns
+        else:
+            continue
 
-            # Compute portfolio return
-            port_ret = 0.0
-            for j, (_, row) in enumerate(selected.iterrows()):
-                ticker = row['ticker']
-                if ticker in stock_rets.index:
-                    ret = stock_rets[ticker]
-                    if not np.isnan(ret):
-                        port_ret += weights[j] * ret
-                        total_periods += 1
-                        if ret > 0:
-                            hit_count += 1
+        # Compute portfolio return
+        port_ret = 0.0
+        for j, (_, row) in enumerate(selected.iterrows()):
+            ticker = row['ticker']
+            if ticker in stock_rets.index:
+                ret = stock_rets[ticker]
+                if not np.isnan(ret):
+                    port_ret += weights[j] * ret
+                    total_periods += 1
+                    if ret > 0:
+                        hit_count += 1
 
-            quarterly_returns_gross.append(port_ret)
-            quarterly_returns_net.append(port_ret - period_cost)
-            quarterly_turnover.append(turnover)
-            quarterly_costs.append(period_cost)
+        quarterly_returns_gross.append(port_ret)
+        quarterly_returns_net.append(port_ret - period_cost)
+        quarterly_turnover.append(turnover)
+        quarterly_costs.append(period_cost)
 
         prev_weights = weights
         prev_tickers = new_tickers
@@ -150,13 +169,13 @@ def backtest_bucket(
     rets_gross = np.array(quarterly_returns_gross)
     rets_net   = np.array(quarterly_returns_net)
 
-    # Annualise on the NET series — that's the only number we trust to report.
-    ann_return_net   = np.mean(rets_net) * 4
-    ann_return_gross = np.mean(rets_gross) * 4
-    ann_vol          = np.std(rets_net) * np.sqrt(4)
-    sharpe_net       = ann_return_net / (ann_vol + 1e-10)
+    cumulative = np.cumprod(1 + rets_net)
+    n_quarters = len(rets_net)
+    ann_return_net = float(cumulative[-1] ** (4.0 / n_quarters) - 1.0)
+    ann_return_gross = float(np.prod(1 + rets_gross) ** (4.0 / n_quarters) - 1.0)
+    ann_vol = float(np.std(rets_net, ddof=1) * np.sqrt(4)) if n_quarters > 1 else 0.0
+    sharpe_net = (ann_return_net - 0.04) / (ann_vol + 1e-10)
 
-    cumulative   = np.cumprod(1 + rets_net)
     running_max  = np.maximum.accumulate(cumulative)
     drawdowns    = (cumulative - running_max) / running_max
     max_dd       = np.min(drawdowns)

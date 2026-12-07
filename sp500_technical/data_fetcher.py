@@ -129,35 +129,35 @@ def fetch_and_cache(
     end: str = DAILY_DATA_END,
     force: bool = False,
 ) -> Optional[pd.DataFrame]:
-    """
-    Download daily data and cache to CSV.
-
-    Parameters
-    ----------
-    ticker : str
-        Stock ticker symbol
-    cache_dir : str
-        Directory to cache CSV files
-    start : str
-        Start date
-    end : str
-        End date
-    force : bool
-        If True, re-download even if cached
-
-    Returns
-    -------
-    pd.DataFrame or None
-        Downloaded data, or None if failed
-    """
+    """Download daily data with incremental cache updates."""
     cache_path = get_cached_path(ticker, cache_dir)
+    end_dt = pd.Timestamp(end)
 
     if cache_path.exists() and not force:
         try:
-            df = pd.read_csv(cache_path, parse_dates=['date'])
-            return df
+            cached = pd.read_csv(cache_path, parse_dates=['date'])
+            cached['date'] = pd.to_datetime(cached['date'], utc=True).dt.tz_localize(None).dt.normalize()
+            last_date = cached['date'].max()
+            # If cache is already within 3 days of target end, return immediately
+            if pd.notna(last_date) and (end_dt - last_date).days <= 3:
+                return cached
+
+            # Incremental fetch: only download dates after last_date
+            next_start = (last_date + pd.Timedelta(days=1)).strftime('%Y-%m-%d')
+            new_data = fetch_daily_prices(ticker, start=next_start, end=end)
+            if new_data is not None and not new_data.empty:
+                new_data['date'] = pd.to_datetime(new_data['date'], utc=True).dt.tz_localize(None).dt.normalize()
+                combined = (
+                    pd.concat([cached, new_data], ignore_index=True)
+                    .drop_duplicates(subset=['date'], keep='last')
+                    .sort_values('date')
+                    .reset_index(drop=True)
+                )
+                combined.to_csv(cache_path, index=False)
+                return combined
+            return cached
         except Exception as e:
-            logger.warning(f"Failed to read cache for {ticker}: {e}. Re-downloading...")
+            logger.warning(f"Failed to update cache for {ticker}: {e}. Re-downloading...")
 
     df = fetch_daily_prices(ticker, start, end)
 

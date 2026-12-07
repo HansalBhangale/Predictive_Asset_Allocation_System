@@ -194,9 +194,11 @@ def walk_forward_cv(
     years = sorted(df['year'].unique())
     min_train_years = 4
 
-    # Calculate split points based on available years
+    # Apply at least a one-year purge between train, validation, and test.
     n_years = len(years)
-    val_years_per_fold = max(1, (n_years - min_train_years - gap) // n_splits)
+    gap_years = max(1, gap // 4)  # 4 quarters = 1 year purge for 1Y forward target
+    usable_years = n_years - min_train_years - gap_years
+    val_years_per_fold = max(1, usable_years // n_splits)
 
     fold_results = []
 
@@ -205,16 +207,16 @@ def walk_forward_cv(
     print(f"Val years per fold: ~{val_years_per_fold}")
 
     for fold in range(n_splits):
-        # Calculate train/val/test year boundaries for this fold
-        val_start_idx = min_train_years + fold * val_years_per_fold
+        train_end_idx = min_train_years + fold * val_years_per_fold
+        val_start_idx = train_end_idx + gap_years
         val_end_idx = min(val_start_idx + val_years_per_fold, n_years - 1)
-        test_start_idx = val_end_idx + 1
+        test_start_idx = val_end_idx + 1 + gap_years
 
-        if val_start_idx >= n_years - 1:
-            print(f"\nFold {fold+1}: Not enough data remaining, skipping.")
+        if val_start_idx >= n_years:
+            print(f"\nFold {fold+1}: Not enough data after purge gap, stopping.")
             break
 
-        train_years = years[:val_start_idx]
+        train_years = years[:train_end_idx]
         val_years = years[val_start_idx:val_end_idx + 1]
         test_years = years[test_start_idx:] if test_start_idx < n_years else []
 
@@ -246,9 +248,15 @@ def walk_forward_cv(
         y_train = fold_train[train_target_col]
         y_val = fold_val[train_target_col]
 
-        # Replace inf with nan, then median impute
+        # Replace inf with nan before fitting train-only clipping bounds.
         X_train = X_train.replace([np.inf, -np.inf], np.nan)
         X_val = X_val.replace([np.inf, -np.inf], np.nan)
+
+        # Fit winsorization bounds strictly on X_train (no future leakage)
+        lower_q = X_train.quantile(0.01)
+        upper_q = X_train.quantile(0.99)
+        X_train = X_train.clip(lower=lower_q, upper=upper_q, axis=1)
+        X_val = X_val.clip(lower=lower_q, upper=upper_q, axis=1)
 
         medians = X_train.median()
         X_train = X_train.fillna(medians)
@@ -260,8 +268,9 @@ def walk_forward_cv(
 
         # Evaluate on validation set
         pred_val = model.predict(X_val)
-        val_ic, val_ic_p = scipy_stats.pearsonr(pred_val, y_val.values)
-        val_spearman, _ = scipy_stats.spearmanr(pred_val, y_val.values)
+        val_target = fold_val[eval_target_col].values
+        val_ic, val_ic_p = scipy_stats.pearsonr(pred_val, val_target)
+        val_spearman, _ = scipy_stats.spearmanr(pred_val, val_target)
 
         # Get feature count with nonzero importance
         importance_df = model.get_feature_importance()
@@ -275,7 +284,7 @@ def walk_forward_cv(
             if len(fold_test) > 0:
                 X_test = fold_test[feature_cols].copy()
                 X_test = X_test.replace([np.inf, -np.inf], np.nan)
-                X_test = X_test.fillna(medians)
+                X_test = X_test.clip(lower=lower_q, upper=upper_q, axis=1).fillna(medians)
                 y_test = fold_test[eval_target_col]
 
                 pred_test = model.predict(X_test)

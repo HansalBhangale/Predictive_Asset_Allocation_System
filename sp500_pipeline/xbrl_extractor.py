@@ -133,45 +133,102 @@ def _extract_fact_series(
     return pd.DataFrame()
 
 
-def _extract_fact_series_flexible(
-    facts: dict,
-    tags: list,
-    start_year: int = config.START_YEAR,
-) -> pd.DataFrame:
-    """
-    Extract facts with flexible form filtering.
-    Tries 10-Q first, then falls back to allowing 10-K data
-    for balance sheet items which may only appear in annual filings
-    for some companies.
-    """
-    # Try 10-Q first
-    df = _extract_fact_series(facts, tags, start_year, form_filter="10-Q")
-    if not df.empty:
-        return df
-    
-    # Fallback: also accept 10-K filings
-    df = _extract_fact_series(facts, tags, start_year, form_filter="10-K")
-    if not df.empty:
-        # For 10-K, we need to filter to quarterly-like periods
-        # Some companies only file annual but tag individual quarters
-        return df
-    
-    return pd.DataFrame()
-
+BALANCE_SHEET_METRICS = {
+    "total_assets", "total_liabilities", "stockholders_equity",
+    "cash_and_equivalents", "current_assets", "current_liabilities",
+    "long_term_debt", "short_term_debt", "total_debt",
+    "book_value_per_share", "shares_outstanding", "shares_outstanding_dei",
+}
 
 def _deduplicate_facts(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Deduplicate facts for the same period.
-    When a company restates financials, there may be multiple values
-    for the same (end, fp) pair. We keep the most recently filed value.
-    """
+    """Keep the FIRST (as-reported, point-in-time) filing for each period end."""
     if df.empty:
         return df
-    
-    # Sort by period end date and filing date, keep latest filing
-    df = df.sort_values(["end", "filed"], ascending=[True, False])
+    df = df.sort_values(["end", "filed"], ascending=[True, True])
     df = df.drop_duplicates(subset=["end"], keep="first")
     return df.sort_values("end").reset_index(drop=True)
+
+def _extract_fy_series(facts: dict, tags: list, start_year: int = config.START_YEAR) -> pd.DataFrame:
+    """Extract annual (10-K, fp=='FY') facts for Q4 derivation."""
+    taxonomies = {
+        "us-gaap": facts.get("us-gaap", {}),
+        "dei": facts.get("dei", {}),
+        "ifrs-full": facts.get("ifrs-full", {}),
+    }
+    for tag in tags:
+        tax = taxonomies.get("dei" if tag in config.DEI_TAGS else "us-gaap", {})
+        tag_data = tax.get(tag)
+        if not tag_data:
+            continue
+        units = tag_data.get("units", {})
+        records = next((units[k] for k in ["USD", "USD/shares", "shares", "pure"] if k in units), [])
+        rows = []
+        for rec in records:
+            fy = rec.get("fy")
+            if fy is not None and int(fy) < start_year:
+                continue
+            if rec.get("form") != "10-K" or rec.get("fp") != "FY":
+                continue
+            start, end = rec.get("start", ""), rec.get("end", "")
+            # For flow items, require ~full year (300-400 days); balance sheet has no start
+            if start and end:
+                days = (pd.Timestamp(end) - pd.Timestamp(start)).days
+                if not (300 <= days <= 400):
+                    continue
+            rows.append({
+                "value": rec.get("val"),
+                "end": end,
+                "fy": fy,
+                "fp": "Q4",
+                "form": "10-K",
+                "filed": rec.get("filed", ""),
+                "tag_used": tag,
+            })
+        if rows:
+            df = pd.DataFrame(rows)
+            df["end"] = pd.to_datetime(df["end"], errors="coerce")
+            df["filed"] = pd.to_datetime(df["filed"], errors="coerce")
+            df["value"] = pd.to_numeric(df["value"], errors="coerce")
+            return _deduplicate_facts(df)
+    return pd.DataFrame()
+
+def _extract_quarterly_with_q4(facts: dict, metric_name: str, tags: list) -> pd.DataFrame:
+    """Extract Q1-Q3 from 10-Q and derive Q4 from 10-K."""
+    q_df = _extract_fact_series(facts, tags, form_filter="10-Q")
+    q_df = _deduplicate_facts(q_df) if not q_df.empty else pd.DataFrame()
+    fy_df = _extract_fy_series(facts, tags)
+
+    if fy_df.empty:
+        return q_df
+
+    if metric_name in BALANCE_SHEET_METRICS:
+        # Balance sheet at FY end IS Q4
+        combined = pd.concat([q_df, fy_df], ignore_index=True)
+        return _deduplicate_facts(combined)
+
+    # Flow metric: Q4 = FY - (Q1 + Q2 + Q3) for the same fiscal year
+    if q_df.empty:
+        return pd.DataFrame()
+
+    q_sums = (
+        q_df[q_df["fp"].isin(["Q1", "Q2", "Q3"])]
+        .groupby("fy")["value"]
+        .agg(["sum", "count"])
+    )
+    q4_rows = []
+    for _, row in fy_df.iterrows():
+        fy = row["fy"]
+        if fy in q_sums.index and q_sums.loc[fy, "count"] == 3:
+            q4_row = row.copy()
+            q4_row["value"] = row["value"] - q_sums.loc[fy, "sum"]
+            q4_rows.append(q4_row)
+
+    if q4_rows:
+        q4_df = pd.DataFrame(q4_rows)
+        combined = pd.concat([q_df, q4_df], ignore_index=True)
+        return _deduplicate_facts(combined)
+
+    return q_df
 
 
 def extract_xbrl(
@@ -208,11 +265,15 @@ def extract_xbrl(
     metric_dfs = {}
     
     for metric_name, tags in config.XBRL_TAG_MAP.items():
-        df = _extract_fact_series_flexible(facts, tags)
+        df = _extract_quarterly_with_q4(facts, metric_name, tags)
         if not df.empty:
             df = _deduplicate_facts(df)
-            metric_dfs[metric_name] = df[["end", "value", "fy", "fp", "tag_used"]].rename(
-                columns={"value": metric_name, "tag_used": f"{metric_name}_tag"}
+            metric_dfs[metric_name] = df[["end", "value", "fy", "fp", "tag_used", "filed"]].rename(
+                columns={
+                    "value": metric_name,
+                    "tag_used": f"{metric_name}_tag",
+                    "filed": f"{metric_name}_filed",
+                }
             )
     
     if not metric_dfs:
@@ -232,6 +293,8 @@ def extract_xbrl(
         merge_cols = ["end", metric_name]
         if f"{metric_name}_tag" in metric_df.columns:
             merge_cols.append(f"{metric_name}_tag")
+        if f"{metric_name}_filed" in metric_df.columns:
+            merge_cols.append(f"{metric_name}_filed")
         
         result = result.merge(
             metric_df[merge_cols],
@@ -241,6 +304,11 @@ def extract_xbrl(
     
     if result.empty:
         return None
+
+    filed_cols = [c for c in result.columns if c.endswith("_filed")]
+    if filed_cols:
+        result["filing_date"] = result[filed_cols].max(axis=1)
+        result = result.drop(columns=filed_cols)
     
     # Fill fy/fp from any available source for rows added via outer joins
     if "fy" in result.columns:

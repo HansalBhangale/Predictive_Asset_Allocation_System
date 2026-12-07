@@ -4,7 +4,6 @@ Data Normalizer & Cleaner
 Handles final data quality steps:
   - Quarterly date alignment across companies
   - Duplicate removal
-  - Outlier winsorization
   - Missing value reporting
 """
 
@@ -12,8 +11,6 @@ import logging
 
 import numpy as np
 import pandas as pd
-
-from . import config
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +22,7 @@ def normalize_and_clean(df: pd.DataFrame) -> pd.DataFrame:
     Steps:
       1. Standardize quarter-end dates to calendar quarter-ends
       2. Remove duplicate (ticker, quarter) rows
-      3. Winsorize extreme outlier ratios at 1st/99th percentiles
-      4. Report coverage statistics
+      3. Report coverage statistics
     
     Args:
         df: Full dataset DataFrame
@@ -75,24 +71,7 @@ def normalize_and_clean(df: pd.DataFrame) -> pd.DataFrame:
         logger.info(f"Removed {dedup_removed} duplicate rows")
     
     # ═══════════════════════════════════════════════════════════
-    # 3. Winsorize Extreme Outliers
-    # ═══════════════════════════════════════════════════════════
-    winsorized_cols = []
-    for col in config.WINSORIZE_COLUMNS:
-        if col in result.columns and result[col].notna().sum() > 10:
-            lower = result[col].quantile(config.WINSORIZE_LOWER)
-            upper = result[col].quantile(config.WINSORIZE_UPPER)
-            
-            n_clipped = ((result[col] < lower) | (result[col] > upper)).sum()
-            if n_clipped > 0:
-                result[col] = result[col].clip(lower=lower, upper=upper)
-                winsorized_cols.append(col)
-    
-    if winsorized_cols:
-        logger.info(f"Winsorized {len(winsorized_cols)} columns at {config.WINSORIZE_LOWER:.0%}/{config.WINSORIZE_UPPER:.0%}")
-    
-    # ═══════════════════════════════════════════════════════════
-    # 4. Coverage Statistics
+    # 3. Coverage Statistics
     # ═══════════════════════════════════════════════════════════
     total_tickers = result["ticker"].nunique()
     total_quarters = result["quarter_label"].nunique()

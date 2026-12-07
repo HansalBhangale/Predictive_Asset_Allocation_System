@@ -2,12 +2,14 @@
 Central configuration for SP500 Technical model.
 """
 
+from datetime import datetime
+
 # =============================================================================
 # Data Fetching Configuration
 # =============================================================================
 
 DAILY_DATA_START = '2006-01-01'
-DAILY_DATA_END = '2025-12-31'
+DAILY_DATA_END = datetime.today().strftime('%Y-%m-%d')
 CACHE_DIR = 'cache/daily_prices'
 RISK_FREE_RATE = 0.02  # 2% annual
 FETCH_SLEEP = 0.5  # seconds between yfinance requests

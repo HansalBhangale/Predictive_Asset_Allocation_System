@@ -153,32 +153,21 @@ def compute_rolling_volatility(df: pd.DataFrame, window: int = 8) -> pd.DataFram
 
 
 def compute_sector_zscores(df: pd.DataFrame) -> pd.DataFrame:
-    """Compute z-scores strictly within sector x quarter_end.
-
-    Previous version grouped by (gics_sector, year) which let a Q1 row see
-    the same year's Q4 cross-section — a within-year lookahead. Grouping
-    by quarter_end makes the z-score strictly point-in-time: the only data
-    used to z-score a row is the cross-section of peers reporting on the
-    same filing date.
-    """
+    """Compute point-in-time z-scores within (gics_sector, calendar quarter)."""
     df = df.copy()
-
-    # Map sub_industry to GICS sector
     df['gics_sector'] = df['sub_industry'].apply(map_to_gics_sector)
 
-    # Compute z-scores within sector x quarter_end (true point-in-time).
+    date_col = 'available_date' if 'available_date' in df.columns else 'quarter_end'
+    df['_cal_q'] = pd.to_datetime(df[date_col]).dt.to_period('Q')
+
     for col in SECTOR_NORMALIZE_COLS:
         if col in df.columns:
             zscore_col = f'{col}_sector_zscore'
+            df[zscore_col] = df.groupby(['gics_sector', '_cal_q'])[col].transform(
+                lambda x: (x - x.mean()) / (x.std() + 1e-8) if x.notna().sum() >= 3 else 0.0
+            ).clip(-5, 5)
 
-            df[zscore_col] = df.groupby(['gics_sector', 'quarter_end'])[col].transform(
-                lambda x: (x - x.mean()) / (x.std() + 1e-8)
-            )
-
-            # Clip extreme z-scores
-            df[zscore_col] = df[zscore_col].clip(-5, 5)
-
-    return df
+    return df.drop(columns=['_cal_q'])
 
 
 def add_temporal_lags(df: pd.DataFrame) -> pd.DataFrame:

@@ -85,19 +85,19 @@ def get_bond_buckets(risk_score: float) -> list:
 
 
 def get_investor_allocation(risk_score: float) -> tuple:
-    """Get equity/bond/cash allocation percentages based on risk score."""
+    """Return (equity_pct, bond_pct, cash_pct) monotonically aligned to risk score."""
     if risk_score <= 20:
-        return (0.98, 0.00, 0.02)
+        return (0.25, 0.70, 0.05)  # Ultra Conservative
     elif risk_score <= 35:
-        return (0.82, 0.15, 0.03)
+        return (0.45, 0.50, 0.05)  # Conservative
     elif risk_score <= 50:
-        return (0.84, 0.13, 0.03)
+        return (0.65, 0.30, 0.05)  # Moderate
     elif risk_score <= 70:
-        return (0.93, 0.05, 0.02)
+        return (0.80, 0.17, 0.03)  # Growth
     elif risk_score <= 85:
-        return (0.98, 0.00, 0.02)
+        return (0.90, 0.08, 0.02)  # Aggressive
     else:
-        return (1.00, 0.00, 0.00)
+        return (0.95, 0.03, 0.02)  # Ultra Aggressive
 
 
 def get_category_name(risk_score: float) -> str:

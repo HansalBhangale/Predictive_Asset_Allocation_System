@@ -192,10 +192,20 @@ def build_dataset(
             spy_df = checkpoint.load("05_spy")
             if spy_df is None:
                 spy_df = pd.DataFrame()
+            daily_prices_df = checkpoint.load("05_daily_market")
+            spy_daily_df = checkpoint.load("05_spy_daily")
+            if daily_prices_df is None or spy_daily_df is None:
+                tickers_list = featured_df["ticker"].unique().tolist()
+                _, fetched_daily_prices_df = fetch_market_data(tickers_list)
+                _, fetched_spy_daily_df = fetch_spy_data()
+                if daily_prices_df is None:
+                    daily_prices_df = fetched_daily_prices_df
+                if spy_daily_df is None:
+                    spy_daily_df = fetched_spy_daily_df
         else:
             tickers_list = featured_df["ticker"].unique().tolist()
-            market_df = fetch_market_data(tickers_list)
-            spy_df = fetch_spy_data()
+            market_df, daily_prices_df = fetch_market_data(tickers_list)
+            spy_df, spy_daily_df = fetch_spy_data()
             
             if not market_df.empty:
                 merged_df = compute_valuation_metrics(featured_df, market_df)
@@ -206,9 +216,13 @@ def build_dataset(
             checkpoint.save("05_with_market", merged_df)
             if not spy_df.empty:
                 checkpoint.save("05_spy", spy_df)
+            checkpoint.save("05_daily_market", daily_prices_df)
+            checkpoint.save("05_spy_daily", spy_daily_df)
     else:
         merged_df = featured_df.copy()
         spy_df = pd.DataFrame()
+        daily_prices_df = pd.DataFrame(columns=["ticker", "date", "Close"])
+        spy_daily_df = pd.DataFrame(columns=["date", "Close"])
         logger.info("Skipping market data (fundamentals only mode)")
     
     # ══════════════════════════════════════════════════════════════
@@ -222,7 +236,7 @@ def build_dataset(
         if resume and checkpoint.exists("06_with_targets"):
             final_df = checkpoint.load("06_with_targets")
         else:
-            final_df = compute_targets(merged_df, spy_df)
+            final_df = compute_targets(merged_df, daily_prices_df, spy_daily_df)
             checkpoint.save("06_with_targets", final_df)
     else:
         final_df = merged_df.copy()

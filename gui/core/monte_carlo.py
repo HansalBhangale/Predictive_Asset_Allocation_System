@@ -99,8 +99,8 @@ def get_three_tier_returns(
     # Base: Bayesian shrinkage toward market
     base_return = calculate_shrinkage_return(backtest_return, n_months)
     
-    # Conservative: 50% backtest + 50% market return (compliance-safe)
-    conservative_return = 0.5 * backtest_return + 0.5 * MARKET_RETURN
+    # Conservative: 25% haircut from base toward the risk-free rate, capped at base.
+    conservative_return = min(base_return, 0.75 * base_return + 0.25 * 0.04)
     
     return {
         'optimistic': {
@@ -117,8 +117,8 @@ def get_three_tier_returns(
         },
         'conservative': {
             'return': conservative_return,
-            'description': '50% backtest + 50% market (compliance-safe)',
-            'formula': f'μ = 0.5 × {backtest_return:.1%} + 0.5 × 10%'
+            'description': '25% haircut from base toward the 4% risk-free rate',
+            'formula': f'μ = min(base, 0.75 × base + 0.25 × 4%)'
         }
     }
 
@@ -573,7 +573,7 @@ def calculate_beat_spy_probability(
     
     Two modes:
     1. Historical baseline (use_conservative_spy=False): S&P at 10% (historical long-term)
-    2. Conservative comparison (use_conservative_spy=True): S&P with same 50/50 blend methodology
+    2. Conservative comparison (use_conservative_spy=True): S&P with a 50/50 backtest/market blend
     
     Parameters
     ----------
@@ -584,7 +584,7 @@ def calculate_beat_spy_probability(
     correlation : float, optional
         Correlation between portfolio and S&P. If None, uses from mc_result params.
     use_conservative_spy : bool
-        If True, apply Conservative 50/50 blend methodology to S&P
+        If True, apply a 50/50 backtest/market blend to the S&P baseline
         If False, use historical S&P baseline (10%)
     spy_backtest_return : float, optional
         S&P backtest return (annual). If provided, used for Conservative calculation.
@@ -603,10 +603,8 @@ def calculate_beat_spy_probability(
     
     # Determine S&P parameters based on mode
     if use_conservative_spy:
-        # Apply same Conservative (50/50 blend) methodology to S&P
-        # Use provided backtest return or default to historical S&P
+        # Use a blended S&P benchmark return.
         spy_bt = spy_backtest_return if spy_backtest_return is not None else params.get('spy_backtest_return', 0.10)
-        # Conservative blend: 50% backtest + 50% market return
         spy_return = 0.5 * spy_bt + 0.5 * MARKET_RETURN
     else:
         # Historical S&P baseline
@@ -624,9 +622,11 @@ def calculate_beat_spy_probability(
     port_drift = port_return - 0.5 * port_vol**2
     spy_drift = spy_return - 0.5 * spy_vol**2
     
-    # Generate correlated random shocks
-    z_portfolio = np.random.standard_normal(n_simulations)
-    z_spy = correlation * z_portfolio + np.sqrt(max(0, 1 - correlation**2)) * np.random.standard_normal(n_simulations)
+    # Generate correlated random shocks with the configured tail distribution.
+    use_fat_tails = params.get('use_fat_tails', True)
+    z_portfolio = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails)
+    z_orthogonal = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails)
+    z_spy = correlation * z_portfolio + np.sqrt(max(0, 1 - correlation**2)) * z_orthogonal
     
     # Calculate outcomes at horizon using GBM
     port_outcomes = initial_capital * np.exp(port_drift * horizon + port_vol * np.sqrt(horizon) * z_portfolio)

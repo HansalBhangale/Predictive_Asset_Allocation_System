@@ -30,7 +30,7 @@ flowchart TB
     end
 
     subgraph "Composite Layer"
-        Comp[Composite Scorer<br/>35% Fund + 55% Tech + 10% Sentiment]
+        Comp[Composite Scorer<br/>25% Fund + 75% Tech + 0% Sentiment]
         Port[Portfolio Builder<br/>PyPortfolioOpt + Sector Constraints]
         Sector[Sector Constraints<br/>Max 25% per sector<br/>Max 20% per stock]
     end
@@ -265,14 +265,14 @@ The bond scoring system uses a **rules-based approach** (not ML) combining four 
 
 | Factor | Weight | Description |
 |--------|--------|-------------|
-| **Duration Score** | 25% | Inverse of bond duration (shorter duration = higher score) |
+| **Duration Score** | 35% | Inverse of bond duration (shorter duration = higher score) |
 | **Credit Score** | 25% | Based on credit quality (investment grade = higher) |
 | **Momentum Score** | 25% | 6-month price momentum (positive = higher) |
-| **Yield Score** | 25% | Yield relative to duration (better risk-adjusted yield = higher) |
+| **Yield Score** | 15% | Yield relative to duration (better risk-adjusted yield = higher) |
 
 **Scoring Formula:**
 ```
-bond_score = 0.25 * duration_score + 0.25 * credit_score + 0.25 * momentum_score + 0.25 * yield_score
+bond_score = 0.35 * duration_score + 0.25 * credit_score + 0.25 * momentum_score + 0.15 * yield_score
 ```
 
 **Bond Categories:**
@@ -435,7 +435,7 @@ flowchart TB
     end
 
     subgraph "Stock Allocation"
-        Blend[Blend 35% Fund + 55% Tech + 10% Sent]
+        Blend[Blend 25% Fund + 75% Tech + 0% Sent]
         Bucket[Map to Risk Buckets 1-5]
         Filter[Filter by Bucket]
         Rank[Rank by Composite Score]
@@ -477,15 +477,15 @@ flowchart TB
 
 | Risk Score | Category | Stocks | Bonds | Cash |
 |------------|-----------|--------|-------|------|
-| 0-20 | Ultra Conservative | 98% | 0% | 2% |
-| 21-35 | Conservative | 82% | 15% | 3% |
-| 36-50 | Moderate | 84% | 13% | 3% |
-| 51-70 | Growth | 93% | 5% | 2% |
-| 71-85 | Aggressive | 98% | 0% | 2% |
-| 86-100 | Ultra Aggressive | 100% | 0% | 0% |
+| 0-20 | Ultra Conservative | 25% | 70% | 5% |
+| 21-35 | Conservative | 45% | 50% | 5% |
+| 36-50 | Moderate | 65% | 30% | 5% |
+| 51-70 | Growth | 80% | 17% | 3% |
+| 71-85 | Aggressive | 90% | 8% | 2% |
+| 86-100 | Ultra Aggressive | 95% | 3% | 2% |
 
 **Key Features:**
-- Weighted blending of Fundamental (35%) + Technical (55%) + Sentiment (10%) predictions
+- Weighted blending of Fundamental (25%) + Technical (75%) + Sentiment (0%) predictions
 - Maps investor risk score to appropriate stock risk buckets
 - Dynamic bond allocation based on risk profile
 - **Sector diversification**: Max 25% per sector, max 20% per stock
@@ -831,20 +831,18 @@ print("FinBERT model ready!")
 ## 📊 Portfolio Examples
 
 ### Conservative Profile (Risk Score ≤ 35)
-- ~82% stocks (stable, low-volatility)
-- ~15% bonds (short-term, investment grade)
+- 25-45% stocks and 50-70% bonds, depending on risk score
+- 5% cash
 - **Sector diversification**: Max 25% per sector
 - Focus on capital preservation
 
 ### Moderate Profile (Risk Score 36-50)
-- ~84% stocks (balanced)
-- ~13% bonds (intermediate-term)
+- 65% stocks, 30% bonds, and 5% cash
 - **Sector diversification**: Max 25% per sector
 - Optimal risk-return tradeoff
 
 ### Aggressive Profile (Risk Score > 70)
-- ~98%+ stocks (high momentum)
-- Minimal/no bonds
+- 90-95% stocks, 3-8% bonds, and 2% cash
 - **Sector diversification**: Max 25% per sector
 - Maximum growth potential
 

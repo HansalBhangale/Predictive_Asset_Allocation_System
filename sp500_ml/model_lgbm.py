@@ -116,6 +116,8 @@ class LightGBMModel:
 
         print(f"Tuning hyperparameters with {n_trials} trials...")
 
+        from .config import OPTUNA_PARAMS
+
         def objective(trial):
             params = {
                 'objective': 'regression',
@@ -123,15 +125,16 @@ class LightGBMModel:
                 'verbosity': -1,
                 'boosting_type': 'gbdt',
                 'random_state': self.random_state,
-                'num_leaves': trial.suggest_int('num_leaves', 16, 127),
-                'learning_rate': trial.suggest_float('learning_rate', 0.01, 0.1, log=True),
-                'n_estimators': trial.suggest_int('n_estimators', 500, 2000),
-                'min_child_samples': trial.suggest_int('min_child_samples', 10, 100),
-                'reg_alpha': trial.suggest_float('reg_alpha', 0.01, 2.0, log=True),
-                'reg_lambda': trial.suggest_float('reg_lambda', 0.01, 2.0, log=True),
-                'subsample': trial.suggest_float('subsample', 0.6, 0.9),
-                'colsample_bytree': trial.suggest_float('colsample_bytree', 0.6, 0.9),
-                'max_depth': trial.suggest_int('max_depth', 4, 8),
+                'num_leaves': trial.suggest_int('num_leaves', *OPTUNA_PARAMS['num_leaves']),
+                'learning_rate': trial.suggest_float('learning_rate', *OPTUNA_PARAMS['learning_rate'], log=True),
+                'n_estimators': trial.suggest_int('n_estimators', *OPTUNA_PARAMS['n_estimators']),
+                'min_child_samples': trial.suggest_int('min_child_samples', *OPTUNA_PARAMS['min_child_samples']),
+                'reg_alpha': trial.suggest_float('reg_alpha', *OPTUNA_PARAMS['reg_alpha'], log=True),
+                'reg_lambda': trial.suggest_float('reg_lambda', *OPTUNA_PARAMS['reg_lambda'], log=True),
+                'subsample': trial.suggest_float('subsample', *OPTUNA_PARAMS['subsample']),
+                'colsample_bytree': trial.suggest_float('colsample_bytree', *OPTUNA_PARAMS['colsample_bytree']),
+                'max_depth': trial.suggest_int('max_depth', *OPTUNA_PARAMS['max_depth']),
+                'min_gain_to_split': trial.suggest_float('min_gain_to_split', *OPTUNA_PARAMS['min_gain_to_split']),
             }
 
             model = lgb.LGBMRegressor(**params)
@@ -245,29 +248,13 @@ class LightGBMModel:
         return self.model_.predict(X)
 
     def get_feature_importance(self, importance_type: str = 'gain') -> pd.DataFrame:
-        """
-        Get feature importance from trained model.
-
-        Parameters
-        ----------
-        importance_type : str
-            'gain' or 'split'
-
-        Returns
-        -------
-        pd.DataFrame
-            Feature importance sorted by importance
-        """
         if self.model_ is None:
             raise ValueError("Model not fitted. Call fit() first.")
-
-        importance = self.model_.feature_importances_
-        df = pd.DataFrame({
+        importance = self.model_.booster_.feature_importance(importance_type=importance_type)
+        return pd.DataFrame({
             'feature': self.feature_names_,
-            'importance': importance
+            'importance': importance,
         }).sort_values('importance', ascending=False)
-
-        return df
 
     def get_shap_values(
         self,

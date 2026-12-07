@@ -712,11 +712,25 @@ def _render_rebalance_panel(p: dict, portfolio_id: str, user_id: str) -> None:
                     )
                     return
 
+                from gui.core.data_loader import load_daily_prices
+
+                stock_prices, _ = load_daily_prices()
+                latest_prices = {}
+                if not stock_prices.empty and {'ticker', 'date', 'adj_close'}.issubset(stock_prices.columns):
+                    stock_prices = stock_prices.dropna(subset=['ticker', 'date', 'adj_close']).copy()
+                    stock_prices['date'] = pd.to_datetime(stock_prices['date'])
+                    stock_prices['ticker'] = stock_prices['ticker'].str.upper()
+                    stock_prices['adj_close'] = pd.to_numeric(stock_prices['adj_close'], errors='coerce')
+                    stock_prices = stock_prices.dropna(subset=['adj_close'])
+                    latest = stock_prices.sort_values('date').drop_duplicates('ticker', keep='last')
+                    latest_prices = dict(zip(latest['ticker'], latest['adj_close']))
+
                 result = calculate_rebalance_actions(
                     current_allocations=allocations,
                     target_allocations=target_allocations,
                     threshold=threshold,
                     current_capital=capital,
+                    latest_prices=latest_prices,
                 )
 
                 actions = result.get("actions", [])

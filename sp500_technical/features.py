@@ -82,9 +82,9 @@ def compute_all_features_vectorized(
         prev_close = close.shift(1)
         tr = pd.concat([high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(axis=1)
 
-        # ----- MOMENTUM -----
-        momentum_12m_1m = close / close.shift(252) - 1
-        momentum_6m_1m = close / close.shift(126) - 1
+        # ----- MOMENTUM (skipping most recent 21 trading days) -----
+        momentum_12m_1m = close.shift(21) / close.shift(252) - 1
+        momentum_6m_1m = close.shift(21) / close.shift(126) - 1
         momentum_1m = close / close.shift(21) - 1
         high_52w = close.rolling(252, min_periods=252).max()
         high_52w_ratio = close / (high_52w + 1e-10)
@@ -138,27 +138,34 @@ def compute_all_features_vectorized(
         price_zscore_252d = (close - price_mean_252) / (price_std_252 + 1e-10)
 
         # ----- RISK -----
-        # Max drawdown
-        rolling_max = close.rolling(252, min_periods=252).max()
-        max_drawdown_252d = (close - rolling_max) / (rolling_max + 1e-10)
+        # True 252-day Max Drawdown (worst peak-to-trough drop within the window)
+        def _window_max_dd(prices: np.ndarray) -> float:
+            peak = np.maximum.accumulate(prices)
+            dd = (prices - peak) / (peak + 1e-10)
+            return float(np.min(dd))
+
+        max_drawdown_252d = close.rolling(252, min_periods=252).apply(_window_max_dd, raw=True)
 
         # Sharpe ratio
         rf_daily = RISK_FREE_RATE / 252
-        sharpe_252d = (returns.rolling(252, min_periods=252).mean() - rf_daily) / (returns.rolling(252, min_periods=252).std() + 1e-10) * np.sqrt(252)
+        sharpe_252d = (
+            (returns.rolling(252, min_periods=252).mean() - rf_daily)
+            / (returns.rolling(252, min_periods=252).std() + 1e-10)
+            * np.sqrt(252)
+        )
 
         # Beta vs SPY
         if len(aligned) >= 252:
             cov = aligned['stock_ret'].rolling(252, min_periods=252).cov(aligned['spy_ret'])
             var = aligned['spy_ret'].rolling(252, min_periods=252).var()
-            beta_252d = cov / (var + 1e-10)
-            beta_252d = beta_252d.reindex(returns.index)
+            beta_252d = (cov / (var + 1e-10)).reindex(returns.index)
         else:
             beta_252d = pd.Series(np.nan, index=returns.index)
 
-        # Downside deviation
-        downside_dev_252d = returns.rolling(252, min_periods=252).apply(
-            lambda w: np.std(w[w < 0]) * np.sqrt(252) if len(w[w < 0]) > 0 else np.nan,
-            raw=True
+        # Downside deviation (vectorized RMS of negative returns around 0)
+        downside_dev_252d = (
+            np.sqrt((returns.clip(upper=0) ** 2).rolling(252, min_periods=252).mean())
+            * np.sqrt(252)
         )
 
         # Build row for this ticker
@@ -216,7 +223,8 @@ def compute_all_features_vectorized(
         merged = pd.merge_asof(
             quarter_df, ticker_data,
             left_on='quarter_end', right_on='date',
-            direction='backward'
+            direction='backward',
+            tolerance=pd.Timedelta(days=10),
         )
         # Keep only rows where we found data (date <= quarter_end)
         merged = merged.dropna(subset=['date'])

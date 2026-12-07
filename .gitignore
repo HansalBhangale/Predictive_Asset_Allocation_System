@@ -79,6 +79,7 @@ output_technical/
 output_composite/
 daily_prices_all.csv
 sp500_fundamental_dataset.csv
+risk prediction/SCFP2022.csv
 
 # Log files
 *.log

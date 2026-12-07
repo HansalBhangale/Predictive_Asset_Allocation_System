@@ -7,6 +7,8 @@ Contains SEC EDGAR API settings, XBRL tag mappings, and pipeline parameters.
 
 import os
 from pathlib import Path
+from dotenv import load_dotenv
+load_dotenv()
 
 # ─────────────────────────────────────────────────────────────
 # Project Paths
@@ -26,13 +28,14 @@ for d in [CACHE_COMPANY_FACTS_DIR, CACHE_SUBMISSIONS_DIR, CACHE_MARKET_DATA_DIR,
 # ─────────────────────────────────────────────────────────────
 # SEC EDGAR API Configuration
 # ─────────────────────────────────────────────────────────────
-# The SEC requires a descriptive User-Agent header with contact email.
-# We rotate between two emails if one gets rate-limited.
-SEC_USER_AGENTS = [
-    "SP500Pipeline bhangalehansal@gmail.com",
-    "SP500Pipeline hansal.17167@sakec.ac.in",
-]
-SEC_USER_AGENT = SEC_USER_AGENTS[0]  # Primary
+# Replace SEC_USER_AGENTS / SEC_USER_AGENT with:
+_env_agents = os.environ.get("SEC_USER_AGENTS", "")
+SEC_USER_AGENTS = (
+    [a.strip() for a in _env_agents.split(",") if a.strip()]
+    if _env_agents
+    else [os.environ.get("SEC_USER_AGENT", "SP500Pipeline contact@yourdomain.com")]
+)
+SEC_USER_AGENT = SEC_USER_AGENTS[0]
 
 SEC_BASE_URL = "https://data.sec.gov"
 SEC_COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -120,8 +123,7 @@ XBRL_TAG_MAP = {
         "Assets",
     ],
     "total_liabilities": [
-        "Liabilities",
-        "LiabilitiesAndStockholdersEquity",  # Need to subtract equity
+        "Liabilities",  # Removed LiabilitiesAndStockholdersEquity (which equals Total Assets)
     ],
     "stockholders_equity": [
         "StockholdersEquity",
@@ -150,8 +152,7 @@ XBRL_TAG_MAP = {
         "CommercialPaper",
     ],
     "total_debt": [
-        "LongTermDebt",
-        "DebtAndCapitalLeaseObligations",
+        "DebtAndCapitalLeaseObligations",  # Removed LongTermDebt so ltd + std fallback runs
     ],
     "book_value_per_share": [
         "BookValuePerShareDiluted",

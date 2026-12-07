@@ -55,10 +55,6 @@ def evaluate_model(
     # Information Coefficient (IC) - correlation between predictions and returns
     ic, ic_p = stats.pearsonr(y_pred, y_true)
 
-    # IC Information Ratio (ICIR) - IC mean / IC std
-    # Rolling IC would be better but we use overall IC here
-    icir = ic / np.std(y_pred) if np.std(y_pred) > 0 else 0
-
     metrics = {
         'model': model_name,
         'rmse': rmse,
@@ -68,7 +64,6 @@ def evaluate_model(
         'spearman_p': spearman_p,
         'ic': ic,
         'ic_p': ic_p,
-        'icir': icir,
         'n_samples': len(y_true),
     }
 
@@ -78,10 +73,62 @@ def evaluate_model(
     print(f"  R²: {r2:.4f}")
     print(f"  Spearman Correlation: {spearman_corr:.4f} (p={spearman_p:.4f})")
     print(f"  IC (Pearson): {ic:.4f} (p={ic_p:.4f})")
-    print(f"  ICIR: {icir:.4f}")
     print(f"  Samples: {len(y_true)}")
 
     return metrics
+
+
+def evaluate_cross_sectional(
+    df: pd.DataFrame,
+    pred_col: str,
+    target_col: str,
+    date_col: str = 'quarter_label',
+    model_name: str = 'Model',
+) -> Dict[str, float]:
+    """Compute true cross-sectional Spearman IC, ICIR, and top-bottom decile spread."""
+    clean = df.dropna(subset=[pred_col, target_col, date_col]).copy()
+    q_ics, q_top, q_bot = [], [], []
+
+    for _, g in clean.groupby(date_col):
+        if len(g) < 20:
+            continue
+        ic, _ = stats.spearmanr(g[pred_col], g[target_col])
+        if np.isnan(ic):
+            continue
+        q_ics.append(ic)
+
+        ranks = g[pred_col].rank(pct=True)
+        q_top.append(g.loc[ranks >= 0.9, target_col].mean())
+        q_bot.append(g.loc[ranks <= 0.1, target_col].mean())
+
+    if not q_ics:
+        return {'error': 'Insufficient quarterly cross-sections'}
+
+    ics = np.array(q_ics)
+    mean_ic = float(np.mean(ics))
+    std_ic = float(np.std(ics, ddof=1)) if len(ics) > 1 else 0.0
+    icir = mean_ic / std_ic if std_ic > 1e-8 else 0.0
+    pos_ic_pct = float(np.mean(ics > 0))
+    top_ret = float(np.nanmean(q_top))
+    bot_ret = float(np.nanmean(q_bot))
+
+    print(f"\n{model_name} Cross-Sectional Evaluation ({len(ics)} quarters):")
+    print(f"  Mean Rank IC: {mean_ic:.4f} ± {std_ic:.4f}")
+    print(f"  ICIR:         {icir:.4f}")
+    print(f"  % Positive:   {pos_ic_pct:.1%}")
+    print(f"  Top-Bottom:   {top_ret - bot_ret:+.4f} (Top={top_ret:+.4f}, Bot={bot_ret:+.4f})")
+
+    return {
+        'model': model_name,
+        'n_quarters': len(ics),
+        'mean_ic': mean_ic,
+        'std_ic': std_ic,
+        'icir': icir,
+        'pct_positive_ic': pos_ic_pct,
+        'top_decile_return': top_ret,
+        'bottom_decile_return': bot_ret,
+        'long_short_spread': top_ret - bot_ret,
+    }
 
 
 def evaluate_top_bottom_decile(
@@ -348,15 +395,24 @@ def generate_evaluation_report(
     report.append("SP500 ML Model Evaluation Report")
     report.append("=" * 60)
 
-    report.append("\n## Model Performance")
+    if 'n_quarters' in model_metrics:
+        report.append("\n## Quarterly Cross-Sectional Performance")
+        report.append(f"  Quarters: {model_metrics['n_quarters']}")
+        report.append(f"  Mean Rank IC: {model_metrics['mean_ic']:.4f} ± {model_metrics['std_ic']:.4f}")
+        report.append(f"  ICIR: {model_metrics['icir']:.4f}")
+        report.append(f"  % Positive IC: {model_metrics['pct_positive_ic']:.1%}")
+        report.append(f"  Top Decile Return: {model_metrics['top_decile_return']:.4f}")
+        report.append(f"  Bottom Decile Return: {model_metrics['bottom_decile_return']:.4f}")
+        report.append(f"  Long-Short Spread: {model_metrics['long_short_spread']:+.4f}")
+
+    report.append("\n## Supplementary Regression Metrics")
     report.append(f"  RMSE: {model_metrics['rmse']:.4f}")
     report.append(f"  MAE: {model_metrics['mae']:.4f}")
     report.append(f"  R²: {model_metrics['r2']:.4f}")
     report.append(f"  Spearman Correlation: {model_metrics['spearman']:.4f}")
-    report.append(f"  IC (Information Coefficient): {model_metrics['ic']:.4f}")
-    report.append(f"  ICIR (IC Information Ratio): {model_metrics['icir']:.4f}")
+    report.append(f"  Pooled Pearson Correlation: {model_metrics['ic']:.4f}")
 
-    report.append("\n## Decile Analysis")
+    report.append("\n## Pooled Decile Analysis (Supplementary)")
     report.append(f"  Top Decile Return: {decile_results['top_decile_return']:.4f}")
     report.append(f"  Bottom Decile Return: {decile_results['bottom_decile_return']:.4f}")
     report.append(f"  Long-Short Spread: {decile_results['spread']:.4f}")

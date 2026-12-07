@@ -38,7 +38,7 @@ from sp500_ml.imputation import impute_and_scale
 from sp500_ml.model_lgbm import LightGBMModel, train_excess_return_model
 from sp500_ml.risk_scorer import RiskScorer
 from sp500_ml.evaluation import (
-    evaluate_model, evaluate_top_bottom_decile, evaluate_risk_scores,
+    evaluate_model, evaluate_cross_sectional, evaluate_top_bottom_decile, evaluate_risk_scores,
     generate_evaluation_report, backtest_portfolio
 )
 
@@ -253,17 +253,37 @@ def run_train(
     print("MODEL EVALUATION")
     print("=" * 60)
 
+    train_eval = train_transformed2.copy()
+    train_eval['pred_excess_return'] = pred_1y_train
+    val_eval = val_transformed2.copy()
+    val_eval['pred_excess_return'] = pred_1y_val
+    test_eval = test_transformed2.copy()
+    test_eval['pred_excess_return'] = pred_1y_test
+
     print("\n--- Training Set ---")
+    train_cross_metrics = evaluate_cross_sectional(
+        train_eval, 'pred_excess_return', target_col, model_name="Train (1y)"
+    )
     train_metrics = evaluate_model(y_train2.values, pred_1y_train, "Train (1y)")
+    train_metrics.update(train_cross_metrics)
 
     print("\n--- Validation Set ---")
+    val_cross_metrics = evaluate_cross_sectional(
+        val_eval, 'pred_excess_return', target_col, model_name="Validation (1y)"
+    )
     val_metrics = evaluate_model(y_val2.values, pred_1y_val, "Validation (1y)")
+    val_metrics.update(val_cross_metrics)
 
     print("\n--- Test Set (Rank Target - Scale Consistent) ---")
+    test_cross_metrics = evaluate_cross_sectional(
+        test_eval, 'pred_excess_return', target_col, model_name="Test (1y)"
+    )
     test_metrics = evaluate_model(y_test_rank.values, pred_1y_test, "Test (1y)")
+    test_metrics.update(test_cross_metrics)
 
     print("\n--- Test Set (Raw Returns - Signal Strength) ---")
     test_raw_metrics = evaluate_model(y_test_raw.values, pred_1y_test, "Test (1y) Raw")
+    test_raw_metrics.update(test_cross_metrics)
 
     # Decile analysis on test set
     test_with_pred = test_df.copy()
@@ -500,7 +520,11 @@ def run_evaluate(
     y_true = test_results[target_col].values
     y_pred = test_results['pred_excess_return'].values
 
+    cross_sectional_metrics = evaluate_cross_sectional(
+        test_results, 'pred_excess_return', target_col, model_name="Test Set"
+    )
     model_metrics = evaluate_model(y_true, y_pred, "Test Set")
+    model_metrics.update(cross_sectional_metrics)
 
     # Decile analysis
     decile_results = evaluate_top_bottom_decile(

@@ -15,6 +15,7 @@ def calculate_rebalance_actions(
     target_allocations: List[Dict],
     threshold: float = 0.05,
     current_capital: float = 100000,
+    latest_prices: Optional[Dict[str, float]] = None,
 ) -> Dict:
     """
     Calculate rebalancing actions: BUY, SELL, or HOLD for each stock.
@@ -31,6 +32,8 @@ def calculate_rebalance_actions(
         Drift threshold to trigger buy/sell (default 5% = 0.05)
     current_capital : float
         Current total portfolio value (default 100000)
+    latest_prices : Dict[str, float], optional
+        Latest closing price by ticker for share calculations
     
     Returns
     -------
@@ -75,31 +78,27 @@ def calculate_rebalance_actions(
         current = current_by_ticker.get(ticker, {})
         target = target_by_ticker.get(ticker, {})
         
-        current_weight = current.get('weight_pct', 0) / 100
-        target_weight = target.get('weight_pct', 10) / 100
-        
-        current_amount = current.get('capital_allocated', current_capital * current_weight)
-        
+        current_weight = current.get('weight_pct', 0.0) / 100.0
+        target_weight = target.get('weight_pct', 0.0) / 100.0
+
         weight_diff = target_weight - current_weight
         abs_weight_diff = abs(weight_diff)
-        
         max_drift = max(max_drift, abs_weight_diff)
         
+        price = (latest_prices or {}).get(ticker)
         if abs_weight_diff <= threshold:
-            action = "HOLD"
-            shares = 0
-            amount = 0
+            action, shares, amount = "HOLD", 0, 0.0
         elif weight_diff > 0:
             action = "BUY"
-            buy_amount = weight_diff * current_capital
-            shares = int(buy_amount / 100)
-            amount = shares * 100
+            raw_amount = weight_diff * current_capital
+            shares = int(raw_amount // price) if price and price > 0 else 0
+            amount = shares * price if price and price > 0 else raw_amount
             total_buy += amount
         else:
             action = "SELL"
-            sell_amount = abs(weight_diff) * current_capital
-            shares = int(sell_amount / 100)
-            amount = shares * 100
+            raw_amount = abs(weight_diff) * current_capital
+            shares = int(raw_amount // price) if price and price > 0 else 0
+            amount = shares * price if price and price > 0 else raw_amount
             total_sell += amount
         
         actions.append({

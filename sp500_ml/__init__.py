@@ -10,7 +10,7 @@ from .splitting import train_val_test_split
 from .imputation import impute_and_scale
 from .model_lgbm import LightGBMModel
 from .risk_scorer import RiskScorer
-from .evaluation import evaluate_model, evaluate_risk_scores
+from .evaluation import evaluate_model, evaluate_cross_sectional, evaluate_risk_scores
 
 __all__ = [
     'preprocess_data',
@@ -21,5 +21,6 @@ __all__ = [
     'LightGBMModel',
     'RiskScorer',
     'evaluate_model',
+    'evaluate_cross_sectional',
     'evaluate_risk_scores',
 ]

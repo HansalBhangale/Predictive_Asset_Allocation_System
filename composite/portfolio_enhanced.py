@@ -1,9 +1,9 @@
 """
-Enhanced Portfolio Construction - Momentum + Quality + Risk Adjusted.
+Enhanced Portfolio Construction - Composite Ranking + Risk Controls.
 
 Key improvements:
 1. Dynamic bucket weights based on exact risk score
-2. Quality scores with confidence weighting (reduce when data missing)
+2. Fundamental quality and technical momentum diagnostics
 3. PyPortfolioOpt optimization for optimal weights
 4. All profiles designed to beat S&P 500 while managing risk
 5. Proper risk controls per profile
@@ -217,18 +217,12 @@ def calculate_bucket_weights(risk_score: float) -> Dict:
 
 
 INVESTOR_PARAMS_ENHANCED = {
-    (0, 20):   {'category': 'Ultra Conservative', 'base_equity': 0.95, 'cash_reserve': 0.05,
-                'quality_weight': 0.20, 'momentum_weight': 0.30},
-    (21, 35):  {'category': 'Conservative', 'base_equity': 0.97, 'cash_reserve': 0.03,
-                'quality_weight': 0.15, 'momentum_weight': 0.35},
-    (36, 50):  {'category': 'Moderate', 'base_equity': 0.98, 'cash_reserve': 0.02,
-                'quality_weight': 0.15, 'momentum_weight': 0.40},
-    (51, 70):  {'category': 'Growth', 'base_equity': 0.99, 'cash_reserve': 0.01,
-                'quality_weight': 0.10, 'momentum_weight': 0.45},
-    (71, 85):  {'category': 'Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01,
-                'quality_weight': 0.05, 'momentum_weight': 0.50},
-    (86, 100): {'category': 'Ultra Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01,
-                'quality_weight': 0.05, 'momentum_weight': 0.55},
+    (0, 20):   {'category': 'Ultra Conservative', 'base_equity': 0.95, 'cash_reserve': 0.05},
+    (21, 35):  {'category': 'Conservative', 'base_equity': 0.97, 'cash_reserve': 0.03},
+    (36, 50):  {'category': 'Moderate', 'base_equity': 0.98, 'cash_reserve': 0.02},
+    (51, 70):  {'category': 'Growth', 'base_equity': 0.99, 'cash_reserve': 0.01},
+    (71, 85):  {'category': 'Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01},
+    (86, 100): {'category': 'Ultra Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01},
 }
 
 
@@ -453,11 +447,11 @@ def build_portfolio_enhanced(
     use_optimization: bool = True,
 ) -> Dict:
     """
-    Build enhanced portfolio with momentum, quality, and PyPortfolioOpt.
+    Build an enhanced portfolio using composite rankings and PyPortfolioOpt.
     
     Key features:
     1. Dynamic bucket weights - all profiles can beat S&P
-    2. Quality confidence adjustment - reduces weight when data missing
+    2. Fundamental quality and momentum diagnostics
     3. PyPortfolioOpt optimization for optimal Sharpe
     4. Proper risk controls per profile
     5. Sector diversification - no single sector exceeds 25%
@@ -499,23 +493,6 @@ def build_portfolio_enhanced(
     else:
         merged['quality_confidence'] = 0.0
 
-    base_quality_weight = params['quality_weight']
-    base_momentum_weight = params['momentum_weight']
-    base_composite_weight = 1 - base_quality_weight - base_momentum_weight
-
-    adjusted_quality_weight = base_quality_weight * merged['quality_confidence']
-    total_weight = base_composite_weight + base_momentum_weight + adjusted_quality_weight
-
-    composite_weight = base_composite_weight / total_weight
-    momentum_weight = base_momentum_weight / total_weight
-    quality_weight = adjusted_quality_weight / total_weight
-
-    risk_adj_factor = 0
-    if investor_risk_score > 50:
-        risk_adj_factor = -0.05
-
-    merged['risk_norm'] = merged['stock_risk_score'] / 100
-
     allowed_buckets = bucket_config['buckets']
     bucket_weights = bucket_config['bucket_weights']
 
@@ -527,12 +504,7 @@ def build_portfolio_enhanced(
             'investor_risk_score': investor_risk_score,
         }
 
-    eligible['final_score'] = (
-        composite_weight * eligible['composite_score'] +
-        momentum_weight * eligible['momentum_score'] +
-        quality_weight * eligible['quality_score'] -
-        risk_adj_factor * (eligible['risk_norm'] - 0.5)
-    )
+    eligible['final_score'] = eligible['composite_score']
 
     eligible = _select_diversified_stocks(eligible, allowed_buckets, bucket_weights, top_n, max_stocks)
 
@@ -623,9 +595,9 @@ def build_portfolio_enhanced(
         'max_weight_per_stock': max_weight * 100,
         'min_holdings': MIN_HOLDINGS,
         'max_sector_weight': MAX_SECTOR_WEIGHT * 100,
-        'composite_weight': round(float(composite_weight.mean()), 3),
-        'momentum_weight': round(float(momentum_weight.mean()), 3),
-        'quality_weight': round(float(quality_weight.mean()), 3),
+        'composite_weight': 1.0,
+        'momentum_weight': 0.0,
+        'quality_weight': 0.0,
         'allocations': allocations,
     }
 

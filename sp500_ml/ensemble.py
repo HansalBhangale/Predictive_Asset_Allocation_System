@@ -32,7 +32,7 @@ from .model_lgbm import LightGBMModel
 
 
 class WalkForwardEnsemble:
-    """Average predictions across N walk-forward fold models."""
+    """Recency-weighted predictions across N walk-forward fold models."""
 
     def __init__(self) -> None:
         self.folds_: List[Dict] = []
@@ -69,7 +69,7 @@ class WalkForwardEnsemble:
     # -- inference ----------------------------------------------------
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
-        """Mean prediction across all folds whose features are present in X."""
+        """Recency-weight predictions across folds whose features are present in X."""
         if not self.folds_:
             raise ValueError("Empty ensemble. Add folds first.")
 
@@ -102,7 +102,11 @@ class WalkForwardEnsemble:
             print(f"  WalkForwardEnsemble: skipped {skipped}/{len(self.folds_)} "
                   f"folds due to missing features.")
 
-        return np.mean(preds, axis=0)
+        # Exponential recency weights: newer folds get higher weight (decay=0.75)
+        n_valid = len(preds)
+        raw_w = np.array([0.75 ** (n_valid - 1 - i) for i in range(n_valid)], dtype=float)
+        weights = raw_w / raw_w.sum()
+        return np.average(preds, axis=0, weights=weights)
 
     # -- persistence --------------------------------------------------
 
