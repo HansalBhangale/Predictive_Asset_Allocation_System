@@ -20,7 +20,7 @@ from .sp500_list import get_sp500_list
 from .edgar_fetcher import fetch_company_facts
 from .xbrl_extractor import extract_xbrl
 from .feature_engineer import compute_features
-from .market_data import fetch_market_data, fetch_spy_data, compute_valuation_metrics
+from .market_data import fetch_market_data, fetch_spy_data, compute_valuation_metrics, fetch_splits_cached
 from .target_generator import compute_targets
 from .normalizer import normalize_and_clean
 
@@ -221,8 +221,8 @@ def build_dataset(
     else:
         merged_df = featured_df.copy()
         spy_df = pd.DataFrame()
-        daily_prices_df = pd.DataFrame(columns=["ticker", "date", "Close"])
-        spy_daily_df = pd.DataFrame(columns=["date", "Close"])
+        daily_prices_df = pd.DataFrame(columns=["ticker", "date", "Close", "Adj Close"])
+        spy_daily_df = pd.DataFrame(columns=["date", "Close", "Adj Close"])
         logger.info("Skipping market data (fundamentals only mode)")
     
     # ══════════════════════════════════════════════════════════════
@@ -236,7 +236,8 @@ def build_dataset(
         if resume and checkpoint.exists("06_with_targets"):
             final_df = checkpoint.load("06_with_targets")
         else:
-            final_df = compute_targets(merged_df, daily_prices_df, spy_daily_df)
+            splits_by_ticker = fetch_splits_cached(merged_df["ticker"].unique().tolist())
+            final_df = compute_targets(merged_df, daily_prices_df, spy_daily_df, splits_by_ticker=splits_by_ticker)
             checkpoint.save("06_with_targets", final_df)
     else:
         final_df = merged_df.copy()

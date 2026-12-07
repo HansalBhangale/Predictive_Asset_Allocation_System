@@ -238,21 +238,24 @@ EXCLUDE_COLS = [
 ]
 
 # =============================================================================
-# Price-derived columns to FORBID as features (target leakage risk).
-# These either contain price information directly or are derived from price.
-# The model must not see them, because (a) they correlate with the current
-# price level which feeds into fwd_return_*, and (b) for production we want
-# the model to score from fundamentals alone.
+# Price-derived / raw-dollar columns to FORBID as features (leakage risk).
+# These either contain price information directly, are derived from price,
+# or are unscaled dollar levels (TTM flows). The model must not see them,
+# because (a) they correlate with the current price level which feeds into
+# fwd_return_*, and (b) for production we want the model to score from
+# fundamentals alone.
 # =============================================================================
 
 PRICE_DERIVED_COLS = [
     'stock_price', 'avg_daily_volume',
-    'market_cap', 'log_market_cap',
+    'market_cap', 'market_cap_pit', 'log_market_cap',
+    'entry_price', 'entry_price_raw',
     'enterprise_value',
+    'net_income_ttm', 'free_cash_flow_ttm', 'operating_cash_flow_ttm',
+    'revenue_ttm', 'ebitda_ttm',
     'pe_ratio', 'pb_ratio', 'ps_ratio', 'ev_ebitda',
     'pe_ratio_sector_zscore', 'pb_ratio_sector_zscore',
     'ev_ebitda_sector_zscore',
-    'fcf_yield',
     'return_volatility',
 ]
 
@@ -262,8 +265,9 @@ PRICE_DERIVED_COLS = [
 # something here) is dropped. This is the production-grade replacement for
 # the deny-list approach.
 #
-# All columns are point-in-time fundamentals reported through SEC filings.
-# No price, no market cap, no valuation multiples involving price.
+# All columns are point-in-time. Price enters only through the split-adjusted
+# raw Close at available_date for the value yields; no forward-looking prices,
+# raw market caps, or raw dollar TTM columns.
 # =============================================================================
 
 ALLOWED_BASE_FEATURES = [
@@ -279,6 +283,8 @@ ALLOWED_BASE_FEATURES = [
     'earnings_quality', 'leverage_ratio',
     'capex_to_revenue', 'working_capital_ratio',
     'fcf_to_assets', 'fcf_margin', 'cf_quality',
+    # Point-in-time value & cash-flow yields (dimensionless only)
+    'earnings_yield', 'book_to_market', 'fcf_yield', 'sales_to_price',
     # Volatility from fundamentals (NOT from stock_price)
     'revenue_growth_vol', 'net_income_vol', 'operating_margin_vol',
 ]
@@ -324,6 +330,7 @@ SECTOR_NORMALIZE_COLS = [
     'total_assets_yoy_growth',
     'fcf_yield',
     'gross_margin',
+    'earnings_yield', 'book_to_market', 'fcf_margin',
 ]
 
 # =============================================================================
@@ -381,7 +388,7 @@ LGBM_BASE_PARAMS = {
     'reg_lambda': 1.0,
     'subsample': 0.7,
     'colsample_bytree': 0.7,
-    'max_depth': 5,
+    'max_depth': 4,
     'min_gain_to_split': 0.05,
     'random_state': 42,
 }
@@ -394,8 +401,7 @@ OPTUNA_PARAMS = {
     'reg_alpha': (0.5, 5.0),
     'reg_lambda': (0.5, 5.0),
     'subsample': (0.4, 0.7),
-    'colsample_bytree': (0.4, 0.7),
-    'max_depth': (3, 6),
+    'max_depth': (3, 4),
     'min_gain_to_split': (0.05, 0.5),
 }
 

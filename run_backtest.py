@@ -30,24 +30,30 @@ from composite.portfolio import build_portfolio, get_assigned_buckets
 
 def load_model_predictions_from_data(model_path, scaler_path, data_df, feature_col_name='feature_names'):
     """Load model and generate predictions for given data."""
-    with open(model_path, 'rb') as f:
-        model_data = pickle.load(f)
-    model = model_data['model']
-    feature_cols = model_data.get(feature_col_name, model_data.get('feature_names', []))
+    if Path(model_path).name.endswith('_ensemble.pkl'):
+        from sp500_ml.ensemble import WalkForwardEnsemble
 
-    # Prepare features
-    available_cols = [c for c in feature_cols if c in data_df.columns]
-    if len(available_cols) < len(feature_cols):
-        missing = set(feature_cols) - set(available_cols)
-        print(f"    Missing {len(missing)} features, filling with median")
+        model = WalkForwardEnsemble.load(model_path)
+        preds = model.predict(data_df)
+    else:
+        with open(model_path, 'rb') as f:
+            model_data = pickle.load(f)
+        model = model_data['model']
+        feature_cols = model_data.get(feature_col_name, model_data.get('feature_names', []))
 
-    X = data_df[feature_cols].copy()
-    X = X.replace([np.inf, -np.inf], np.nan)
-    for col in X.columns:
-        median_val = X[col].median()
-        X[col] = X[col].fillna(median_val)
+        # Prepare features
+        available_cols = [c for c in feature_cols if c in data_df.columns]
+        if len(available_cols) < len(feature_cols):
+            missing = set(feature_cols) - set(available_cols)
+            print(f"    Missing {len(missing)} features, filling with median")
 
-    preds = model.predict(X)
+        X = data_df[feature_cols].copy()
+        X = X.replace([np.inf, -np.inf], np.nan)
+        for col in X.columns:
+            median_val = X[col].median()
+            X[col] = X[col].fillna(median_val)
+
+        preds = model.predict(X)
     return {ticker: float(pred) for ticker, pred in zip(data_df['ticker'].values, preds)}
 
 
@@ -154,8 +160,10 @@ def run_backtest(
     print("=" * 80)
 
     # Load models
-    fund_model_path = Path('output/model_1y.pkl')
-    tech_model_path = Path('output_technical/model_1y.pkl')
+    fund_ensemble_path = Path('output/model_1y_ensemble.pkl')
+    fund_model_path = fund_ensemble_path if fund_ensemble_path.exists() else Path('output/model_1y.pkl')
+    tech_ensemble_path = Path('output_technical/model_1y_ensemble.pkl')
+    tech_model_path = tech_ensemble_path if tech_ensemble_path.exists() else Path('output_technical/model_1y.pkl')
 
     if not fund_model_path.exists() or not tech_model_path.exists():
         print("  ERROR: Model files not found. Run training first.")

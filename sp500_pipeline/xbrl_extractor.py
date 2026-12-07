@@ -192,6 +192,104 @@ def _extract_fy_series(facts: dict, tags: list, start_year: int = config.START_Y
             return _deduplicate_facts(df)
     return pd.DataFrame()
 
+YTD_CASHFLOW_FIELDS = {
+    "operating_cash_flow",
+    "capital_expenditures",
+    "investing_cash_flow",
+    "financing_cash_flow",
+    "depreciation_amortization",
+}
+
+def _collect_facts_for_tags(facts: dict, tags: list) -> list[dict]:
+    """Return raw fact records for the first tag with data (priority fallback)."""
+    taxonomies = {
+        "us-gaap": facts.get("us-gaap", {}),
+        "dei": facts.get("dei", {}),
+        "ifrs-full": facts.get("ifrs-full", {}),
+    }
+    for tag in tags:
+        tax = taxonomies.get("dei" if tag in config.DEI_TAGS else "us-gaap", {})
+        units = (tax.get(tag) or {}).get("units", {})
+        records = next((units[k] for k in ["USD", "USD/shares", "shares", "pure"] if k in units), [])
+        rows = [
+            {**rec, "tag_used": tag}
+            for rec in records
+            if rec.get("form") in ("10-Q", "10-K")
+            and (rec.get("fy") is None or int(rec["fy"]) >= config.START_YEAR)
+        ]
+        if rows:
+            return rows
+    return []
+
+def extract_ytd_cashflows(facts: list[dict], field_name: str) -> pd.DataFrame:
+    """
+    Extract Q1 (60-120d), YTD Q2 (150-210d), YTD Q3 (240-300d), and FY (330-400d)
+    facts, then difference within each fiscal year to recover standalone Q1-Q4.
+    """
+    rows = []
+    for f in facts:
+        start = pd.to_datetime(f.get("start"), errors="coerce")
+        end = pd.to_datetime(f.get("end"), errors="coerce")
+        filed = pd.to_datetime(f.get("filed"), errors="coerce")
+        val = f.get("val")
+        if pd.isna(start) or pd.isna(end) or val is None:
+            continue
+
+        days = (end - start).days
+        if 60 <= days <= 120:
+            period_type = "Q1_OR_SINGLE"
+        elif 150 <= days <= 210:
+            period_type = "YTD_Q2"
+        elif 240 <= days <= 300:
+            period_type = "YTD_Q3"
+        elif 330 <= days <= 400:
+            period_type = "FY"
+        else:
+            continue
+
+        rows.append({
+            "fy": f.get("fy") or end.year,
+            "fp": f.get("fp"),
+            "start": start,
+            "end": end,
+            "filed": filed,
+            "period_type": period_type,
+            "val": float(val),
+        })
+
+    if not rows:
+        return pd.DataFrame(columns=["quarter_end", "filed", field_name])
+
+    df = (
+        pd.DataFrame(rows)
+        .sort_values(["end", "filed"])
+        .drop_duplicates(subset=["fy", "period_type", "end"], keep="first")
+    )
+
+    out = []
+    for fy, grp in df.groupby("fy"):
+        # Prefer standalone Q1-Q4 if company actually reported 90-day cash flows
+        q1 = grp[(grp["period_type"] == "Q1_OR_SINGLE") & (grp["fp"] == "Q1")]
+        ytd_q2 = grp[grp["period_type"] == "YTD_Q2"]
+        ytd_q3 = grp[grp["period_type"] == "YTD_Q3"]
+        fy_row = grp[grp["period_type"] == "FY"]
+
+        q1_val = q1["val"].iloc[-1] if not q1.empty else np.nan
+        q2_ytd = ytd_q2["val"].iloc[-1] if not ytd_q2.empty else np.nan
+        q3_ytd = ytd_q3["val"].iloc[-1] if not ytd_q3.empty else np.nan
+        fy_val = fy_row["val"].iloc[-1] if not fy_row.empty else np.nan
+
+        if not q1.empty:
+            out.append({"quarter_end": q1["end"].iloc[-1], "filed": q1["filed"].iloc[-1], field_name: q1_val})
+        if not ytd_q2.empty and pd.notna(q1_val):
+            out.append({"quarter_end": ytd_q2["end"].iloc[-1], "filed": ytd_q2["filed"].iloc[-1], field_name: q2_ytd - q1_val})
+        if not ytd_q3.empty and pd.notna(q2_ytd):
+            out.append({"quarter_end": ytd_q3["end"].iloc[-1], "filed": ytd_q3["filed"].iloc[-1], field_name: q3_ytd - q2_ytd})
+        if not fy_row.empty and pd.notna(q3_ytd):
+            out.append({"quarter_end": fy_row["end"].iloc[-1], "filed": fy_row["filed"].iloc[-1], field_name: fy_val - q3_ytd})
+
+    return pd.DataFrame(out)
+
 def _extract_quarterly_with_q4(facts: dict, metric_name: str, tags: list) -> pd.DataFrame:
     """Extract Q1-Q3 from 10-Q and derive Q4 from 10-K."""
     q_df = _extract_fact_series(facts, tags, form_filter="10-Q")
@@ -265,7 +363,21 @@ def extract_xbrl(
     metric_dfs = {}
     
     for metric_name, tags in config.XBRL_TAG_MAP.items():
-        df = _extract_quarterly_with_q4(facts, metric_name, tags)
+        if metric_name in YTD_CASHFLOW_FIELDS:
+            df = pd.DataFrame()
+            for tag in tags:
+                raw_facts = _collect_facts_for_tags(facts, [tag])
+                candidate = extract_ytd_cashflows(raw_facts, metric_name) if raw_facts else pd.DataFrame()
+                if not candidate.empty:
+                    df = candidate.rename(columns={"quarter_end": "end", metric_name: "value"})
+                    df["fy"] = pd.to_datetime(df["end"]).dt.year
+                    df["fp"] = "Q" + pd.to_datetime(df["end"]).dt.quarter.astype(str)
+                    df["tag_used"] = tag
+                    break
+            if df.empty:
+                continue
+        else:
+            df = _extract_quarterly_with_q4(facts, metric_name, tags)
         if not df.empty:
             df = _deduplicate_facts(df)
             metric_dfs[metric_name] = df[["end", "value", "fy", "fp", "tag_used", "filed"]].rename(
@@ -335,8 +447,12 @@ def extract_xbrl(
     
     # Total Debt = Long-term debt + Short-term debt
     if "total_debt" not in result.columns or result["total_debt"].isna().all():
-        ltd = result.get("long_term_debt", pd.Series(dtype=float))
-        std = result.get("short_term_debt", pd.Series(dtype=float))
+        ltd = result.get("long_term_debt")
+        std = result.get("short_term_debt")
+        if ltd is None:
+            ltd = pd.Series(np.nan, index=result.index)
+        if std is None:
+            std = pd.Series(np.nan, index=result.index)
         result["total_debt"] = ltd.fillna(0) + std.fillna(0)
         # If both are NaN, make total_debt NaN too
         both_na = ltd.isna() & std.isna()
@@ -363,6 +479,12 @@ def extract_xbrl(
         if "shares_outstanding" not in result.columns or result["shares_outstanding"].isna().all():
             result["shares_outstanding"] = result["shares_outstanding_dei"]
         result = result.drop(columns=["shares_outstanding_dei"], errors="ignore")
+
+    # Drop rows that only carried a cover-page share count (no financial data)
+    id_cols = {"ticker", "cik", "entity_name", "quarter_end", "fy", "fp", "filing_date"}
+    value_cols = [c for c in result.columns if c not in id_cols]
+    if value_cols:
+        result = result.dropna(subset=value_cols, how="all").reset_index(drop=True)
     
     logger.info(
         f"{ticker}: Extracted {len(result)} quarters, "

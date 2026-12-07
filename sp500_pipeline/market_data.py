@@ -6,8 +6,10 @@ Computes valuation metrics (P/E, P/B, P/S, EV/EBITDA) by merging
 market prices with fundamental data.
 """
 
+import json
 import logging
 import time
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -37,13 +39,17 @@ def _fetch_ticker_history(
     """
     try:
         t = yf.Ticker(ticker)
-        hist = t.history(start=start, end=end, auto_adjust=True)
+        hist = t.history(start=start, end=end, auto_adjust=False)
         
         if hist.empty:
             logger.warning(f"{ticker}: No price history returned")
             return None
         
-        hist = hist[["Close", "Volume"]].copy()
+        # Close = split-adjusted (used for point-in-time market cap);
+        # Adj Close = split+dividend-adjusted (used for total-return targets).
+        if "Adj Close" not in hist.columns:
+            hist["Adj Close"] = hist["Close"]
+        hist = hist[["Close", "Adj Close", "Volume"]].copy()
         hist.index = pd.to_datetime(hist.index.date)
         hist.index.name = "date"
         hist["ticker"] = ticker
@@ -126,7 +132,7 @@ def fetch_market_data(
         logger.error("No market data retrieved for any ticker")
         return (
             pd.DataFrame(),
-            pd.DataFrame(columns=["ticker", "date", "Close", "Volume"]),
+            pd.DataFrame(columns=["ticker", "date", "Close", "Adj Close", "Volume"]),
         )
     
     result = pd.concat(all_quarterly, ignore_index=True)
@@ -150,7 +156,7 @@ def fetch_spy_data(start: str = config.DATA_START_DATE) -> tuple[pd.DataFrame, p
         logger.error("Failed to fetch SPY data")
         return (
             pd.DataFrame(),
-            pd.DataFrame(columns=["ticker", "date", "Close", "Volume"]),
+            pd.DataFrame(columns=["ticker", "date", "Close", "Adj Close", "Volume"]),
         )
     
     quarterly = _resample_to_quarterly(daily)
@@ -292,3 +298,38 @@ def compute_valuation_metrics(
     
     logger.info("Valuation metrics computed")
     return merged
+
+
+def fetch_splits_cached(
+    tickers: list[str],
+    cache_path: Path = Path("checkpoints/splits_cache.json"),
+) -> dict[str, pd.Series]:
+    """Incrementally fetch and cache historical stock splits (only missing tickers)."""
+    raw: dict[str, dict[str, float]] = json.loads(cache_path.read_text()) if cache_path.exists() else {}
+    missing = [t for t in tickers if t not in raw]
+    updated = False
+
+    for t in missing:
+        try:
+            s = yf.Ticker(t).splits
+            if s is not None and not s.empty:
+                s.index = pd.to_datetime(s.index).tz_localize(None)
+                raw[t] = {k.strftime("%Y-%m-%d"): float(v) for k, v in s.items() if v and v > 0}
+            else:
+                raw[t] = {}  # Confirmed zero splits
+            updated = True
+        except Exception:
+            # Leave omitted from cache so the next run retries transient failures
+            continue
+
+    if updated:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(raw))
+
+    out: dict[str, pd.Series] = {}
+    for t, mapping in raw.items():
+        if mapping:
+            s = pd.Series(mapping, dtype=float)
+            s.index = pd.to_datetime(s.index)
+            out[t] = s.sort_index()
+    return out

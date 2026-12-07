@@ -8,7 +8,11 @@ Key improvements:
 4. All profiles designed to beat S&P 500 while managing risk
 5. Proper risk controls per profile
 """
-
+import scipy.cluster.hierarchy as sch
+if not hasattr(sch, "_LINKAGE_METHODS"):
+    sch._LINKAGE_METHODS = {
+        "single", "complete", "average", "weighted", "centroid", "median", "ward"
+    }
 import numpy as np
 import pandas as pd
 from typing import Dict, List, Optional, Tuple

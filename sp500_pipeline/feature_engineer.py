@@ -100,6 +100,14 @@ def compute_features(df: pd.DataFrame) -> pd.DataFrame:
     
     rev = result.get("revenue", pd.Series(dtype=float, index=result.index))
     
+    # Fall back to Revenue - Cost of Revenue whenever gross_profit is NaN
+    if "revenue" in result.columns and "cost_of_revenue" in result.columns:
+        if "gross_profit" not in result.columns:
+            result["gross_profit"] = np.nan
+        result["gross_profit"] = result["gross_profit"].fillna(
+            result["revenue"] - result["cost_of_revenue"]
+        )
+    
     # Gross Margin = Gross Profit / Revenue
     if "gross_profit" in result.columns:
         result["gross_margin"] = _safe_divide(result["gross_profit"], rev)
@@ -145,6 +153,10 @@ def compute_features(df: pd.DataFrame) -> pd.DataFrame:
     # ═══════════════════════════════════════════════════════════
     # Cash Flow Quality
     # ═══════════════════════════════════════════════════════════
+    
+    # Recompute Free Cash Flow = Operating Cash Flow - CapEx
+    if "operating_cash_flow" in result.columns and "capital_expenditures" in result.columns:
+        result["free_cash_flow"] = result["operating_cash_flow"] - result["capital_expenditures"].abs()
     
     # FCF Margin = Free Cash Flow / Revenue
     if "free_cash_flow" in result.columns:

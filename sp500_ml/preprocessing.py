@@ -101,8 +101,8 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
             df['total_assets'].replace(0, np.nan)
         )
 
-    # Note: fcf_yield removed — uses market_cap, which is price-derived.
-    # If you want a price-independent profitability ratio, use FCF / total_assets.
+    # Note: fcf_yield is computed upstream at entry_price (point-in-time);
+    # it is not recomputed here. fcf_to_assets stays the price-independent variant.
     if 'free_cash_flow' in df.columns and 'total_assets' in df.columns:
         df['fcf_to_assets'] = df['free_cash_flow'] / df['total_assets'].replace(0, np.nan)
         df['fcf_to_assets'] = df['fcf_to_assets'].clip(-0.5, 0.5)

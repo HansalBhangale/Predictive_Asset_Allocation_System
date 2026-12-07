@@ -79,7 +79,7 @@ class LightGBMModel:
             'reg_lambda': 1.0,
             'subsample': 0.7,
             'colsample_bytree': 0.7,
-            'max_depth': 5,
+            'max_depth': 4,
             'min_gain_to_split': 0.05,
             'random_state': self.random_state,
         }
@@ -132,7 +132,7 @@ class LightGBMModel:
                 'reg_alpha': trial.suggest_float('reg_alpha', *OPTUNA_PARAMS['reg_alpha'], log=True),
                 'reg_lambda': trial.suggest_float('reg_lambda', *OPTUNA_PARAMS['reg_lambda'], log=True),
                 'subsample': trial.suggest_float('subsample', *OPTUNA_PARAMS['subsample']),
-                'colsample_bytree': trial.suggest_float('colsample_bytree', *OPTUNA_PARAMS['colsample_bytree']),
+                'colsample_bytree': 0.7,
                 'max_depth': trial.suggest_int('max_depth', *OPTUNA_PARAMS['max_depth']),
                 'min_gain_to_split': trial.suggest_float('min_gain_to_split', *OPTUNA_PARAMS['min_gain_to_split']),
             }
@@ -157,6 +157,7 @@ class LightGBMModel:
             'metric': 'rmse',
             'verbosity': -1,
             'boosting_type': 'gbdt',
+            'colsample_bytree': 0.7,
             'random_state': self.random_state,
         })
 
