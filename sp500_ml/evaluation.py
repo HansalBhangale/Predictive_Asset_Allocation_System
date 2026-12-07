@@ -325,8 +325,8 @@ def backtest_portfolio(
                 continue
 
             # Rank by prediction
-            q_df['pred_rank'] = q_df[pred_col].rank(pct=True)
-            q_df['quintile'] = pd.qcut(q_df['pred_rank'], n_quintiles, labels=False)
+            q_df['pred_rank'] = q_df[pred_col].rank(method='first', pct=True)
+            q_df['quintile'] = pd.qcut(q_df['pred_rank'], n_quintiles, labels=False, duplicates='drop')
 
             # Compute returns by quintile
             for q in range(n_quintiles):
@@ -352,8 +352,8 @@ def backtest_portfolio(
 
     else:
         # Single-period analysis
-        df['pred_rank'] = df[pred_col].rank(pct=True)
-        df['quintile'] = pd.qcut(df['pred_rank'], n_quintiles, labels=False)
+        df['pred_rank'] = df[pred_col].rank(method='first', pct=True)
+        df['quintile'] = pd.qcut(df['pred_rank'], n_quintiles, labels=False, duplicates='drop')
 
         results = df.groupby('quintile').agg({
             target_col: ['mean', 'std', 'count']

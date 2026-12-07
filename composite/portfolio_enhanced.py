@@ -12,6 +12,7 @@ Key improvements:
 import numpy as np
 import pandas as pd
 from typing import Dict, List, Optional, Tuple
+from pathlib import Path
 import warnings
 
 warnings.filterwarnings('ignore')
@@ -72,25 +73,64 @@ def _apply_sector_constraints(
     return weights
 
 
-def _fetch_historical_prices(tickers: List[str], period: str = '1y') -> pd.DataFrame:
-    """Fetch historical daily closing prices for a list of tickers."""
+_LOCAL_PRICES_PIVOT: Optional[pd.DataFrame] = None
+
+
+def _load_local_prices_pivot() -> pd.DataFrame:
+    """Load daily_prices_all.csv once into memory as a date x ticker pivot."""
+    global _LOCAL_PRICES_PIVOT
+    if _LOCAL_PRICES_PIVOT is not None:
+        return _LOCAL_PRICES_PIVOT
+
+    csv_path = Path(__file__).resolve().parent.parent / "daily_prices_all.csv"
+    if not csv_path.exists():
+        return pd.DataFrame()
+
+    df = pd.read_csv(csv_path, usecols=["date", "ticker", "adj_close"], parse_dates=["date"])
+    _LOCAL_PRICES_PIVOT = (
+        df.pivot_table(index="date", columns="ticker", values="adj_close")
+        .sort_index()
+    )
+    return _LOCAL_PRICES_PIVOT
+
+
+def _fetch_historical_prices(
+    tickers: List[str],
+    period: str = "1y",
+    as_of_date: Optional[str] = None,
+) -> pd.DataFrame:
+    """Slice historical daily closing prices from local daily_prices_all.csv."""
     try:
+        pivot = _load_local_prices_pivot()
+        if not pivot.empty:
+            if as_of_date is not None:
+                pivot = pivot.loc[:pd.Timestamp(as_of_date)]
+
+            lookback_days = {"6mo": 126, "1y": 252, "2y": 504, "3y": 756}.get(period, 252)
+            available = [t for t in tickers if t in pivot.columns]
+            if not available:
+                return pd.DataFrame()
+
+            price_data = pivot[available].tail(lookback_days)
+            price_data = price_data.dropna(axis=1, thresh=int(len(price_data) * 0.8))
+            if not price_data.empty and len(price_data) >= 60:
+                return price_data
+
+        # Fallback to yfinance only if local CSV is missing
         import yfinance as yf
+
         data = yf.download(tickers, period=period, progress=False)
         if isinstance(data.columns, pd.MultiIndex):
-            price_cols = [c for c in ['Adj Close', 'Close'] if c in data.columns.get_level_values(0)]
-            if price_cols:
-                price_data = data.xs(price_cols[0], level=0, axis=1)
-            else:
-                return pd.DataFrame()
+            price_cols = [c for c in ["Adj Close", "Close"] if c in data.columns.get_level_values(0)]
+            price_data = data.xs(price_cols[0], level=0, axis=1) if price_cols else pd.DataFrame()
         else:
             price_data = data
+
         if isinstance(price_data, pd.Series):
             price_data = price_data.to_frame()
-        price_data = price_data.dropna(axis=1, thresh=len(price_data) * 0.8)
-        if price_data.empty or len(price_data) < 60:
-            return pd.DataFrame()
-        return price_data
+
+        price_data = price_data.dropna(axis=1, thresh=int(len(price_data) * 0.8))
+        return price_data if (not price_data.empty and len(price_data) >= 60) else pd.DataFrame()
     except Exception:
         return pd.DataFrame()
 

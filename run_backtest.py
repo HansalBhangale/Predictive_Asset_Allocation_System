@@ -161,10 +161,6 @@ def run_backtest(
         print("  ERROR: Model files not found. Run training first.")
         return
 
-    # Compute stock risk scores
-    print("\n  Computing stock risk scores...")
-    stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
-
     # Compute 1-year forward returns
     print("  Computing 1-year forward returns...")
     fwd_returns = compute_1y_forward_returns(daily_prices)
@@ -174,6 +170,7 @@ def run_backtest(
     fundamental_df['quarter_end'] = pd.to_datetime(fundamental_df['quarter_end'])
     quarters = sorted(fundamental_df['quarter_end'].dt.to_period('Q').unique())
     quarters = [q.to_timestamp(how='end') for q in quarters]
+    quarters = [q for q in quarters if q >= pd.Timestamp('2022-01-01')]
 
     # Investor profiles
     profiles = {
@@ -190,6 +187,7 @@ def run_backtest(
     quarter_labels = []
 
     for i, q_end in enumerate(quarters):
+        print(f"  [{i+1}/{len(quarters)}] Backtesting {q_end.strftime('%Y-%m-%d')}...", flush=True)
         # Get data up to this quarter
         hist_fund = fundamental_df[fundamental_df['quarter_end'] <= q_end].copy()
         hist_daily = daily_prices[daily_prices['date'] <= q_end].copy()
@@ -238,7 +236,10 @@ def run_backtest(
 
         # Recompute stock risk for this quarter
         try:
-            stock_risk = compute_stock_risk_scores(hist_daily, hist_spy, hist_fund)
+            cutoff_400d = q_end - pd.Timedelta(days=400)
+            recent_daily = hist_daily[hist_daily['date'] >= cutoff_400d]
+            recent_spy = hist_spy[hist_spy['date'] >= cutoff_400d]
+            stock_risk = compute_stock_risk_scores(recent_daily, recent_spy, hist_fund)
         except:
             continue
 

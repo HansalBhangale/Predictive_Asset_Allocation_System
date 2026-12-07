@@ -207,7 +207,8 @@ def fetch_all_tickers(
     print(f"Cache directory: {cache_dir}")
     print(f"Force re-download: {force}")
 
-    for ticker in tqdm(ticker_list, desc="Downloading"):
+    for ticker in tqdm(ticker_list, desc="Loading/Downloading"):
+        was_cached = get_cached_path(ticker, cache_dir).exists() and not force
         df = fetch_and_cache(ticker, cache_dir, start, end, force)
 
         if df is not None and len(df) > 100:
@@ -215,7 +216,8 @@ def fetch_all_tickers(
         else:
             failures.append(ticker)
 
-        time.sleep(sleep)
+        if not was_cached:
+            time.sleep(sleep)
 
     print(f"\nSuccessfully downloaded: {len(results)}/{len(ticker_list)} tickers")
     if failures:

@@ -367,15 +367,24 @@ def run_walk_forward_train(
     # Aggregate results
     fold_ics = [r['val_ic'] for r in fold_results]
     fold_test_ics = [r['test_ic'] for r in fold_results]
+    valid_test_ics = [ic for ic in fold_test_ics if ic is not None]
 
     print("\n" + "=" * 60)
     print("WALK-FORWARD RESULTS")
     print("=" * 60)
     print(f"\nValidation IC: {np.mean(fold_ics):.4f} ± {np.std(fold_ics):.4f}")
-    print(f"Test IC:       {np.mean(fold_test_ics):.4f} ± {np.std(fold_test_ics):.4f}")
+    if valid_test_ics:
+        mean_test_ic = float(np.mean(valid_test_ics))
+        std_test_ic = float(np.std(valid_test_ics))
+        print(f"Test IC:       {mean_test_ic:.4f} ± {std_test_ic:.4f}")
+    else:
+        mean_test_ic = None
+        std_test_ic = None
+        print("Test IC:       N/A")
 
     for i, r in enumerate(fold_results):
-        print(f"  Fold {i+1}: Val IC={r['val_ic']:.4f}, Test IC={r['test_ic']:.4f}, Features={r['n_features']}")
+        test_ic = f"{r['test_ic']:.4f}" if r['test_ic'] is not None else "N/A"
+        print(f"  Fold {i+1}: Val IC={r['val_ic']:.4f}, Test IC={test_ic}, Features={r['n_features']}")
 
     # Save walk-forward results
     output_path = Path(output_dir)
@@ -385,8 +394,8 @@ def run_walk_forward_train(
         'fold_results': fold_results,
         'mean_val_ic': float(np.mean(fold_ics)),
         'std_val_ic': float(np.std(fold_ics)),
-        'mean_test_ic': float(np.mean(fold_test_ics)),
-        'std_test_ic': float(np.std(fold_test_ics)),
+        'mean_test_ic': mean_test_ic,
+        'std_test_ic': std_test_ic,
         'n_splits': n_splits,
     }
     save_metrics(wf_metrics, str(output_path / 'walk_forward_metrics.json'))

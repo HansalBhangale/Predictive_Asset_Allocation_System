@@ -35,8 +35,12 @@ def compute_targets(
     result["target_date_1y"] = result["available_date"] + pd.Timedelta(days=365)
     result["target_date_3y"] = result["available_date"] + pd.Timedelta(days=1095)
 
+    result["available_date"] = result["available_date"].astype("datetime64[ns]")
+    result["target_date_1y"] = result["target_date_1y"].astype("datetime64[ns]")
+    result["target_date_3y"] = result["target_date_3y"].astype("datetime64[ns]")
+
     daily = daily_prices_df[["ticker", "date", "Close"]].copy()
-    daily["date"] = pd.to_datetime(daily["date"]).dt.normalize()
+    daily["date"] = pd.to_datetime(daily["date"]).dt.normalize().astype("datetime64[ns]")
 
     parts = []
     for ticker, g in result.groupby("ticker"):
@@ -76,7 +80,7 @@ def compute_targets(
     result = pd.concat(parts, ignore_index=True)
 
     spy = spy_daily_df[["date", "Close"]].copy()
-    spy["date"] = pd.to_datetime(spy["date"]).dt.normalize()
+    spy["date"] = pd.to_datetime(spy["date"]).dt.normalize().astype("datetime64[ns]")
     spy = spy.sort_values("date")
     if spy.empty:
         result["spy_fwd_return_1y"] = np.nan
