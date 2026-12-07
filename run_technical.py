@@ -25,7 +25,10 @@ from sp500_technical.data_fetcher import (
     fetch_all_tickers, load_cached_tickers,
 )
 from sp500_technical.features import compute_all_features_vectorized
-from sp500_technical.preprocessing import preprocess_technical_data, get_feature_columns
+from sp500_technical.preprocessing import (
+    clip_outliers, compute_sector_zscores, compute_cross_sectional_features,
+    compute_3m_forward_targets, get_feature_columns,
+)
 
 from sp500_ml.utils import (
     load_data, save_data, save_metrics, print_data_summary,
@@ -80,7 +83,7 @@ def run_train(
     data_path: str,
     output_dir: str,
     cache_dir: str = CACHE_DIR,
-    target_col: str = 'excess_return_1y',
+    target_col: str = 'excess_return_3m',
     use_rank_target: bool = True,
     tune_hyperparams: bool = False,
     n_trials: int = 30,
@@ -98,7 +101,7 @@ def run_train(
     print("STEP 2-3: TECHNICAL FEATURES & MODEL TRAINING")
     print("=" * 60)
 
-    # Load fundamental data (for targets and sector mapping)
+    # Load fundamental data (for sector mapping)
     # Use preprocessed data which has rank-normalized targets
     preprocessed_path = Path(data_path).parent / 'output' / 'preprocessed_data.csv'
     if preprocessed_path.exists():
@@ -136,25 +139,29 @@ def run_train(
     sector_map = fund_df[['ticker', 'sector']].drop_duplicates()
     sector_map = dict(zip(sector_map['ticker'], sector_map['sector']))
 
-    # Get quarter-end dates from fundamental data
-    quarter_dates = pd.to_datetime(fund_df['quarter_end'].unique()).sort_values()
-
     # Compute technical features
     print("\n" + "-" * 40)
     print("Computing technical features...")
     print("-" * 40)
-    tech_df = compute_all_features_vectorized(
-        daily_data, spy_daily, quarter_dates, sector_map
-    )
 
-    # Save raw technical features
+    quarter_dates = pd.date_range('2007-03-31', '2025-12-31', freq='QE')
+    targets_3m = compute_3m_forward_targets(daily_data, spy_daily, quarter_dates, horizon_days=63)
+    tech_df = compute_all_features_vectorized(daily_data, spy_daily, quarter_dates, sector_map)
+
+    tech_df = clip_outliers(tech_df)
+    tech_df = compute_sector_zscores(tech_df)
+    tech_df = compute_cross_sectional_features(tech_df)
+
+    # Save technical features for downstream inference/backtests
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     tech_df.to_csv(output_path / 'technical_features.csv', index=False)
     print(f"Saved technical features to {output_path / 'technical_features.csv'}")
 
-    # Preprocess
-    processed_df = preprocess_technical_data(tech_df, fund_df)
+    processed_df = (
+        tech_df.merge(targets_3m, on=['ticker', 'quarter_end'], how='inner')
+        .dropna(subset=['excess_return_3m_rank'])
+    )
 
     # Determine training target
     rank_target_col = f'{target_col}_rank'
@@ -198,7 +205,7 @@ def run_train(
     print(f"\nTraining features shape (all): {X_train.shape}")
 
     print("\nTraining Pass 1 model (all features, no tuning)...")
-    model_pass1 = LightGBMModel(target_col='excess_return_1y')
+    model_pass1 = LightGBMModel(target_col=target_col)
     model_pass1.fit(X_train, y_train, X_val=X_val, y_val=y_val, tune=False)
 
     importance_df = model_pass1.get_feature_importance(importance_type='gain')
@@ -240,9 +247,9 @@ def run_train(
     print(f"\nTraining features shape (pruned): {X_train2.shape}")
 
     print("\n" + "-" * 40)
-    print("Training 1-year excess return model (pruned features)...")
+    print("Training 3-month excess return model (pruned features)...")
     print("-" * 40)
-    model_1y = LightGBMModel(target_col='excess_return_1y')
+    model_1y = LightGBMModel(target_col=target_col)
     model_1y.fit(
         X_train2, y_train2,
         X_val=X_val2, y_val=y_val2,
@@ -272,29 +279,29 @@ def run_train(
     print("\n--- Training Set ---")
     train_cross_metrics = evaluate_cross_sectional(
         train_eval, 'pred_excess_return', target_col,
-        date_col='quarter_end', model_name="Train (1y)"
+        date_col='quarter_end', model_name="Train (3m)"
     )
-    train_metrics = evaluate_model(y_train2.values, pred_1y_train, "Train (1y)")
+    train_metrics = evaluate_model(y_train2.values, pred_1y_train, "Train (3m)")
     train_metrics.update(train_cross_metrics)
 
     print("\n--- Validation Set ---")
     val_cross_metrics = evaluate_cross_sectional(
         val_eval, 'pred_excess_return', target_col,
-        date_col='quarter_end', model_name="Validation (1y)"
+        date_col='quarter_end', model_name="Validation (3m)"
     )
-    val_metrics = evaluate_model(y_val2.values, pred_1y_val, "Validation (1y)")
+    val_metrics = evaluate_model(y_val2.values, pred_1y_val, "Validation (3m)")
     val_metrics.update(val_cross_metrics)
 
     print("\n--- Test Set (Rank Target - Scale Consistent) ---")
     test_cross_metrics = evaluate_cross_sectional(
         test_eval, 'pred_excess_return', target_col,
-        date_col='quarter_end', model_name="Test (1y)"
+        date_col='quarter_end', model_name="Test (3m)"
     )
-    test_metrics = evaluate_model(y_test_rank.values, pred_1y_test, "Test (1y)")
+    test_metrics = evaluate_model(y_test_rank.values, pred_1y_test, "Test (3m)")
     test_metrics.update(test_cross_metrics)
 
     print("\n--- Test Set (Raw Returns - Signal Strength) ---")
-    test_raw_metrics = evaluate_model(y_test_raw.values, pred_1y_test, "Test (1y) Raw")
+    test_raw_metrics = evaluate_model(y_test_raw.values, pred_1y_test, "Test (3m) Raw")
     test_raw_metrics.update(test_cross_metrics)
 
     # Decile analysis
@@ -306,7 +313,7 @@ def run_train(
 
     # Feature importance
     print("\n" + "-" * 40)
-    print("Top 20 Feature Importance (1y model, pruned):")
+    print("Top 20 Feature Importance (3m model, pruned):")
     print("-" * 40)
     final_importance_df = model_1y.get_feature_importance()
     print(final_importance_df.head(20).to_string())
@@ -342,7 +349,7 @@ def run_walk_forward_train(
     data_path: str,
     output_dir: str,
     cache_dir: str = CACHE_DIR,
-    target_col: str = 'excess_return_1y',
+    target_col: str = 'excess_return_3m',
     use_rank_target: bool = True,
     tune_hyperparams: bool = False,
     n_trials: int = 30,
@@ -356,7 +363,7 @@ def run_walk_forward_train(
     print("WALK-FORWARD CROSS-VALIDATION")
     print("=" * 60)
 
-    # Load fundamental data (for targets and sector mapping)
+    # Load fundamental data (for sector mapping)
     # Use preprocessed data which has rank-normalized targets
     preprocessed_path = Path(data_path).parent / 'output' / 'preprocessed_data.csv'
     if preprocessed_path.exists():
@@ -392,12 +399,17 @@ def run_walk_forward_train(
 
     sector_map = fund_df[['ticker', 'sector']].drop_duplicates()
     sector_map = dict(zip(sector_map['ticker'], sector_map['sector']))
-    quarter_dates = pd.to_datetime(fund_df['quarter_end'].unique()).sort_values()
 
-    tech_df = compute_all_features_vectorized(
-        daily_data, spy_daily, quarter_dates, sector_map
+    quarter_dates = pd.date_range('2007-03-31', '2025-12-31', freq='QE')
+    targets_3m = compute_3m_forward_targets(daily_data, spy_daily, quarter_dates, horizon_days=63)
+    tech_df = compute_all_features_vectorized(daily_data, spy_daily, quarter_dates, sector_map)
+    tech_df = clip_outliers(tech_df)
+    tech_df = compute_sector_zscores(tech_df)
+    tech_df = compute_cross_sectional_features(tech_df)
+    processed_df = (
+        tech_df.merge(targets_3m, on=['ticker', 'quarter_end'], how='inner')
+        .dropna(subset=['excess_return_3m_rank'])
     )
-    processed_df = preprocess_technical_data(tech_df, fund_df)
 
     rank_target_col = f'{target_col}_rank'
     train_target_col = rank_target_col if (use_rank_target and rank_target_col in processed_df.columns) else target_col
@@ -406,7 +418,7 @@ def run_walk_forward_train(
 
     fold_results, ensemble = walk_forward_cv(
         processed_df, feature_cols, train_target_col, target_col,
-        n_splits=n_splits, gap=4,
+        n_splits=n_splits, gap=1,
         tune=tune_hyperparams, n_trials=n_trials,
         n_top_features=n_top_features,
         build_ensemble=True,
@@ -471,8 +483,8 @@ def main():
                        help=f'Cache directory for daily data (default: {CACHE_DIR})')
     parser.add_argument('--output', type=str, default='output_technical',
                        help='Output directory (default: output_technical)')
-    parser.add_argument('--target', type=str, default='excess_return_1y',
-                       help='Target column (default: excess_return_1y)')
+    parser.add_argument('--target', type=str, default='excess_return_3m',
+                       help='Target column (default: excess_return_3m)')
     parser.add_argument('--tune', action='store_true',
                        help='Tune hyperparameters with Optuna')
     parser.add_argument('--n-trials', type=int, default=30,

@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 import warnings
+import argparse
 
 warnings.filterwarnings('ignore')
 
@@ -151,6 +152,7 @@ def run_backtest(
     spy_daily,
     risk_model_path,
     capital=100_000,
+    ablation_constant: bool = False
 ):
     """
     Full backtest: for each quarter, build portfolios and compute 1-year returns.
@@ -241,7 +243,9 @@ def run_backtest(
 
         # Compute composite scores
         composite_df = compute_composite_scores(fund_scores, tech_scores)
-
+        if ablation_constant:
+            composite_df['composite_score'] = 0.5
+            composite_df = composite_df.sample(frac=1, random_state=42).reset_index(drop=True)
         # Recompute stock risk for this quarter
         try:
             cutoff_400d = q_end - pd.Timedelta(days=400)
@@ -363,9 +367,15 @@ def run_backtest(
 
     print("\n" + "=" * 80)
 
-
 def main():
     """Run the backtest."""
+    parser = argparse.ArgumentParser(description='Portfolio Backtest vs S&P 500')
+    parser.add_argument(
+        '--ablation-constant', action='store_true',
+        help='Replace ML composite scores with constant 0.5 to isolate bucketing/optimizer effect',
+    )
+    args = parser.parse_args()
+
     print("\n" + "=" * 80)
     print(" LOADING DATA")
     print("=" * 80)
@@ -394,8 +404,9 @@ def main():
         daily_prices, fundamental_df, spy_daily,
         risk_model_path='risk prediction/risk_tolerance_model.pkl',
         capital=100_000,
+        ablation_constant=args.ablation_constant,
     )
-
+    
 
 if __name__ == '__main__':
     main()
