@@ -1,0 +1,51 @@
+name: Quarterly Continual Retraining
+
+on:
+  schedule:
+    # 06:00 UTC on the 15th of Feb, May, Aug, Nov (post-earnings)
+    - cron: "0 6 15 2,5,8,11 *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run Champion-Challenger gate without overwriting models"
+        required: false
+        default: "true"
+        type: boolean
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run expanding-window retraining pipeline
+        run: |
+          if [ "${{ github.event.inputs.dry_run }}" == "true" ]; then
+            python retrain_pipeline.py --model both --dry-run
+          else
+            python retrain_pipeline.py --model both --min-ic 0.02
+          fi
+
+      - name: Commit promoted models & history log
+        if: github.event.inputs.dry_run != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output/model_1y_ensemble.pkl output_technical/model_1y_ensemble.pkl output/retrain_history.jsonl
+          git diff --staged --quiet || git commit -m "chore(ml): quarterly continual retraining fold promotion"
+          git push
