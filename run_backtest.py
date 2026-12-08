@@ -397,7 +397,13 @@ def run_backtest(
     holdings_records = []
     cash_q_ret = 0.0075  # ~3.0% annualized T-bill/cash proxy for defensive sleeve
     cash_1y = (1.0 + cash_q_ret) ** 4 - 1.0
-
+    # Load technical features once before the loop (avoid re-reading 32 MB CSV every quarter)
+    tech_features_path = Path('output_technical/technical_features.csv')
+    if tech_features_path.exists():
+        tech_df_all = pd.read_csv(tech_features_path, parse_dates=['quarter_end'])
+        from sp500_technical.preprocessing import compute_sector_zscores, clip_outliers
+    else:
+        tech_df_all = None
     # For each quarter, generate predictions and build portfolios
     print(f"\n  Backtesting {len(quarters)} quarters...")
 
@@ -429,19 +435,17 @@ def run_backtest(
         # For technical, we need to compute features from historical daily data
         # Simplified: use the latest technical features if available
         tech_features_path = Path('output_technical/technical_features.csv')
-        if tech_features_path.exists():
-            tech_df = pd.read_csv(tech_features_path, parse_dates=['quarter_end'])
-            tech_hist = tech_df[tech_df['quarter_end'] <= q_end].copy()
+        if tech_df_all is not None:
+            tech_hist = tech_df_all[tech_df_all['quarter_end'] <= q_end]
             if len(tech_hist) > 0:
                 latest_tech = tech_hist.sort_values('quarter_end').groupby('ticker').last().reset_index()
-                from sp500_technical.preprocessing import compute_sector_zscores, clip_outliers
                 latest_tech = clip_outliers(latest_tech)
                 latest_tech = compute_sector_zscores(latest_tech)
                 try:
                     tech_scores = load_model_predictions_from_data(
                         str(tech_model_path), None, latest_tech
                     )
-                except:
+                except Exception:
                     continue
             else:
                 continue
