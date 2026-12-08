@@ -25,16 +25,13 @@ from composite.portfolio_enhanced import (
     build_portfolio_enhanced, print_enhanced_report,
     get_enhanced_params, calculate_bucket_weights, load_bond_scores,
 )
+from composite.loaders import load_daily_prices_panel, load_risk_model_artifact
 
 warnings.filterwarnings('ignore')
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-# Stub classes needed for unpickling the risk model
-class PCABasedRiskScorer:
-    def __init__(self, df=None): self.df = df
-class EmpiricalCorrelationScorer:
-    def __init__(self, df=None): self.df = df
+
 
 from composite.scorer import compute_composite_scores
 from composite.stock_risk import compute_stock_risk_scores
@@ -119,8 +116,7 @@ INVESTOR_PROFILES = {
 def predict_investor_risk(profile_key: str, risk_model_path: str) -> float:
     """Predict investor risk score from profile using trained model."""
     try:
-        with open(risk_model_path, 'rb') as f:
-            risk_data = pickle.load(f)
+        risk_data = load_risk_model_artifact(risk_model_path)
         model = risk_data['model']
         feature_names = risk_data['features']
 
@@ -352,16 +348,13 @@ def main():
     print("LOADING DATA")
     print("=" * 60)
 
+    
     # Load daily prices
-    daily_prices_path = script_dir / 'daily_prices_all.csv'
-    if daily_prices_path.exists():
-        daily_prices = pd.read_csv(daily_prices_path, parse_dates=['date'])
-        spy_daily = daily_prices[daily_prices['ticker'] == 'SPY'].copy()
-        daily_prices = daily_prices[daily_prices['ticker'] != 'SPY']
-        print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
-    else:
+    daily_prices, spy_daily = load_daily_prices_panel(script_dir / 'daily_prices_all.csv')
+    if daily_prices.empty:
         print("  ERROR: daily_prices_all.csv not found. Run technical model fetch first.")
         return
+    print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
 
     # Load preprocessed fundamental data (has targets and sector info)
     fund_preprocessed_path = script_dir / 'output' / 'preprocessed_data.csv'

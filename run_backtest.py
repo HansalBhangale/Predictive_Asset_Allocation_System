@@ -19,11 +19,7 @@ import argparse
 
 warnings.filterwarnings('ignore')
 
-# Stub classes for risk model unpickling
-class PCABasedRiskScorer:
-    def __init__(self, df=None): self.df = df
-class EmpiricalCorrelationScorer:
-    def __init__(self, df=None): self.df = df
+from composite.loaders import load_daily_prices_panel
 
 from composite.scorer import compute_composite_scores
 from composite.stock_risk import compute_stock_risk_scores
@@ -727,15 +723,11 @@ def main():
     print("=" * 80)
 
     # Load daily prices
-    daily_prices_path = Path('daily_prices_all.csv')
-    if daily_prices_path.exists():
-        daily_prices = pd.read_csv(daily_prices_path, parse_dates=['date'])
-        spy_daily = daily_prices[daily_prices['ticker'] == 'SPY'].copy()
-        daily_prices = daily_prices[daily_prices['ticker'] != 'SPY']
-        print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
-    else:
+    daily_prices, spy_daily = load_daily_prices_panel('daily_prices_all.csv')
+    if daily_prices.empty:
         print("  ERROR: daily_prices_all.csv not found.")
         return
+    print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
 
     # Load fundamental data
     fund_path = Path('output/preprocessed_data.csv')

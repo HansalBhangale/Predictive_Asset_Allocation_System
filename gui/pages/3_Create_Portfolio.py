@@ -21,24 +21,7 @@ from gui.core.data_loader import load_fundamental_model, load_technical_model
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
-# =============================================================================
-# STUB CLASSES — must be defined *before* pickling/unpickling the risk model
-# so that pickle can locate the class definitions during load.
-# =============================================================================
 
-
-class PCABasedRiskScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
-
-
-class EmpiricalCorrelationScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
 
 
 # =============================================================================
