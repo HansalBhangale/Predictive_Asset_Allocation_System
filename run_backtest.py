@@ -27,8 +27,7 @@ class EmpiricalCorrelationScorer:
 
 from composite.scorer import compute_composite_scores
 from composite.stock_risk import compute_stock_risk_scores
-from composite.portfolio import build_portfolio, get_assigned_buckets
-
+from composite.portfolio_enhanced import build_portfolio_enhanced
 
 def load_model_predictions_from_data(model_path, scaler_path, data_df, feature_col_name='feature_names'):
     """Load model and generate predictions for given data."""
@@ -486,9 +485,19 @@ def run_backtest(
 
         # Build portfolios for each profile
         for name, params in profiles.items():
-            portfolio = build_portfolio(
-                composite_df, stock_risk, params['risk_score'], capital, top_n_per_bucket=10
-            )
+            portfolio = build_portfolio_enhanced(
+                composite_df=composite_df,
+                stock_risk_df=stock_risk,
+                investor_risk_score=params['risk_score'],
+                capital=capital,
+                fundamental_df=hist_fund,
+                daily_prices=hist_daily,
+                spy_daily=hist_spy,
+                top_n=25,
+                max_stocks=10,
+                use_optimization=True,
+                as_of_date=pd.Timestamp(q_end).strftime('%Y-%m-%d'),
+)
             if 'error' in portfolio or not portfolio.get('allocations'):
                 portfolio_returns[name].append(np.nan)
                 q_net_returns[name].append(np.nan)

@@ -285,6 +285,7 @@ def _optimize_weights_enhanced(
     risk_free_rate: float = 0.04,
     sector_map: Dict[str, str] = None,
     max_sector_weight: float = MAX_SECTOR_WEIGHT,
+    as_of_date: Optional[str] = None,
 ) -> Optional[np.ndarray]:
     """Optimize weights with Hierarchical Risk Parity (HRP).
 
@@ -314,7 +315,7 @@ def _optimize_weights_enhanced(
         tickers = portfolio_stocks['ticker'].tolist()
         final_scores = portfolio_stocks['final_score'].values
 
-        prices = _fetch_historical_prices(tickers)
+        prices = _fetch_historical_prices(tickers,as_of_date=as_of_date)
 
         if prices.empty or len(prices) < 60:
             return None
@@ -489,6 +490,7 @@ def build_portfolio_enhanced(
     top_n: int = 25,
     max_stocks: int = MIN_HOLDINGS,
     use_optimization: bool = True,
+    as_of_date: Optional[str] = None,
 ) -> Dict:
     """
     Build an enhanced portfolio using composite rankings and PyPortfolioOpt.
@@ -574,6 +576,7 @@ def build_portfolio_enhanced(
             risk_free_rate=0.04,
             sector_map=sector_map,
             max_sector_weight=MAX_SECTOR_WEIGHT,
+            as_of_date=as_of_date,
         )
     else:
         weights = None
