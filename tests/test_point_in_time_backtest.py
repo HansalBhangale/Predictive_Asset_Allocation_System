@@ -6,7 +6,7 @@ import pandas as pd
 from run_backtest import select_latest_fundamentals
 
 
-def main():
+def test_select_latest_fundamentals_pit():
     df = pd.DataFrame({
         'ticker': ['AAA', 'AAA', 'BBB'],
         'quarter_end': pd.to_datetime(['2024-03-31', '2024-06-30', '2024-06-30']),
@@ -31,4 +31,5 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    test_select_latest_fundamentals_pit()
+    print('point-in-time fundamental selection OK')

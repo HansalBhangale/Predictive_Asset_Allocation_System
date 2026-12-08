@@ -13,3 +13,4 @@ lightgbm>=3.3.0
 shap
 optuna
 transformers
+pytest>=8.0.0
