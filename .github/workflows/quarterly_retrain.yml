@@ -7,16 +7,27 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Run Champion-Challenger gate without overwriting models"
+        description: "Run Champion-Challenger gate without publishing models"
         required: false
-        default: "true"
+        default: true
         type: boolean
+      min_ic:
+        description: "Minimum quarterly Rank IC required for promotion"
+        required: false
+        default: "0.02"
+        type: string
 
 jobs:
   retrain:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
+
+    env:
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout repository
@@ -33,19 +44,85 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run expanding-window retraining pipeline
+      - name: Validate required data secrets
         run: |
-          if [ "${{ github.event.inputs.dry_run }}" == "true" ]; then
-            python retrain_pipeline.py --model both --dry-run
-          else
-            python retrain_pipeline.py --model both --min-ic 0.02
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo "ERROR: Repository secret SEC_USER_AGENT is not set (required by SEC EDGAR)."
+            exit 1
           fi
 
-      - name: Commit promoted models & history log
-        if: github.event.inputs.dry_run != 'true'
+      - name: Download previous champion models from rolling release (if present)
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add output/model_1y_ensemble.pkl output_technical/model_1y_ensemble.pkl output/retrain_history.jsonl
-          git diff --staged --quiet || git commit -m "chore(ml): quarterly continual retraining fold promotion"
-          git push
+          mkdir -p output output_technical
+          if gh release view models-latest >/dev/null 2>&1; then
+            echo "Found models-latest release; downloading prior champions..."
+            gh release download models-latest -p "fundamental_model_1y_ensemble.pkl" -O output/model_1y_ensemble.pkl || true
+            gh release download models-latest -p "technical_model_1y_ensemble.pkl" -O output_technical/model_1y_ensemble.pkl || true
+            gh release download models-latest -p "retrain_history.jsonl" -O output/retrain_history.jsonl || true
+          else
+            echo "No models-latest release yet; pipeline will bootstrap champions."
+          fi
+
+      - name: Build fresh fundamental & daily price datasets
+        run: |
+          python run_pipeline.py
+          python run_ml.py --step preprocess
+          python run_technical.py --step fetch
+          python - <<'EOF'
+          from pathlib import Path
+          import pandas as pd
+
+          combined = Path("daily_prices_all.csv")
+          if not combined.exists():
+              cache_dir = Path("cache/daily_prices")
+              files = sorted(cache_dir.glob("*.parquet")) + sorted(cache_dir.glob("*.csv"))
+              frames = []
+              for p in files:
+                  df = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_csv(p)
+                  if "ticker" not in df.columns:
+                      df["ticker"] = p.stem
+                  frames.append(df)
+              if not frames:
+                  raise FileNotFoundError("Neither daily_prices_all.csv nor cache/daily_prices files were produced.")
+              pd.concat(frames, ignore_index=True).to_csv(combined, index=False)
+              print(f"Assembled {combined} from {len(frames)} cached ticker files.")
+          EOF
+
+      - name: Run expanding-window retraining & Rank IC gate
+        id: retrain
+        run: |
+          MIN_IC="${{ inputs.min_ic || '0.02' }}"
+          if [ "${{ inputs.dry_run }}" == "true" ]; then
+            python retrain_pipeline.py --model both --min-ic "$MIN_IC" --bootstrap-if-missing --dry-run
+          else
+            python retrain_pipeline.py --model both --min-ic "$MIN_IC" --bootstrap-if-missing
+          fi
+
+      - name: Upload retraining run artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrain-artifacts-${{ github.run_number }}
+          retention-days: 90
+          path: |
+            output/retrain_summary.json
+            output/retrain_history.jsonl
+            output/model_1y_ensemble.pkl
+            output_technical/model_1y_ensemble.pkl
+
+      - name: Publish promoted models to rolling GitHub Release
+        if: inputs.dry_run != true && steps.retrain.outputs.promoted == 'true'
+        run: |
+          mkdir -p release_assets
+          [ -f output/model_1y_ensemble.pkl ] && cp output/model_1y_ensemble.pkl release_assets/fundamental_model_1y_ensemble.pkl
+          [ -f output_technical/model_1y_ensemble.pkl ] && cp output_technical/model_1y_ensemble.pkl release_assets/technical_model_1y_ensemble.pkl
+          [ -f output/retrain_history.jsonl ] && cp output/retrain_history.jsonl release_assets/retrain_history.jsonl
+          [ -f output/retrain_summary.json ] && cp output/retrain_summary.json release_assets/retrain_summary.json
+
+          if gh release view models-latest >/dev/null 2>&1; then
+            gh release upload models-latest release_assets/* --clobber
+          else
+            gh release create models-latest release_assets/* \
+              --title "Latest Promoted ML Ensembles" \
+              --notes "Automated quarterly retraining release gated on purged out-of-sample Rank IC."
+          fi
