@@ -20,6 +20,7 @@ import pandas as pd
 from typing import Dict, List, Tuple, Optional
 from scipy.stats import t as t_distribution
 import warnings
+from scipy.stats import kurtosis as scipy_kurtosis
 
 warnings.filterwarnings('ignore')
 
@@ -201,32 +202,46 @@ STRESS_SCENARIOS = {
 }
 
 
-def _generate_random_shocks(n: int, use_fat_tails: bool = True) -> np.ndarray:
-    """
-    Generate random shocks using Student's t-distribution for fat tails.
 
-    Parameters
-    ----------
-    n : int
-        Number of random values to generate
-    use_fat_tails : bool
-        If True, use Student's t (fat tails). If False, use normal.
-
-    Returns
-    -------
-    np.ndarray
-        Array of random values scaled to unit variance
+def calibrate_tail_df(
+    returns: Optional[np.ndarray],
+    default_df: float = T_DEGREES_OF_FREEDOM,
+    min_periods: int = 60,
+    min_df: float = 4.5,
+    max_df: float = 30.0,
+) -> float:
     """
+    Calibrate Student-t degrees of freedom from empirical excess kurtosis.
+    For a Student-t(nu) with nu > 4, excess kurtosis = 6 / (nu - 4),
+    so nu = 4 + 6 / excess_kurtosis.
+    """
+    if returns is None:
+        return float(default_df)
+    arr = np.asarray(returns, dtype=float)
+    arr = arr[np.isfinite(arr)]
+    if len(arr) < min_periods or np.std(arr) < 1e-12:
+        return float(default_df)
+
+    ex_kurt = float(scipy_kurtosis(arr, fisher=True, bias=False))
+    if not np.isfinite(ex_kurt) or ex_kurt <= 0.25:
+        return float(max_df)  # Near-normal tails
+
+    nu = 4.0 + (6.0 / ex_kurt)
+    return float(np.clip(nu, min_df, max_df))
+
+
+def _generate_random_shocks(
+    n: int,
+    use_fat_tails: bool = True,
+    df: float = T_DEGREES_OF_FREEDOM,
+) -> np.ndarray:
+    """Generate unit-variance random shocks using calibrated Student's t or Normal."""
     if use_fat_tails:
-        # Student's t with df=5 has fatter tails than normal
-        # Scale to unit variance (t distribution has variance = df/(df-2))
-        raw = t_distribution.rvs(T_DEGREES_OF_FREEDOM, size=n)
-        # Normalize variance
-        variance = T_DEGREES_OF_FREEDOM / (T_DEGREES_OF_FREEDOM - 2)
+        nu = max(float(df), 3.0)
+        raw = t_distribution.rvs(nu, size=n)
+        variance = nu / (nu - 2.0)
         return raw / np.sqrt(variance)
-    else:
-        return np.random.standard_normal(n)
-
+    return np.random.standard_normal(n)
 
 def run_monte_carlo(
     initial_capital: float,
@@ -297,7 +312,7 @@ def run_monte_carlo(
     
     # For stress scenarios, use conservative as baseline
     stress_base_return = tier_returns['conservative']['return']
-    
+    calibrated_df = calibrate_tail_df(portfolio_returns)
     result = {
         'initial_capital': initial_capital,
         'time_horizons': time_horizons,
@@ -312,30 +327,32 @@ def run_monte_carlo(
             'tier': tier,
             'correlation': correlation,
             'time_step': 'monthly',
-            'use_fat_tails': use_fat_tails
+            'use_fat_tails': use_fat_tails,
+            't_df': round(calibrated_df, 2),
         },
         'tiers': tier_returns,
         # Main projection using selected tier
         'actual': _run_scenario_simulations_monthly(
             initial_capital, selected_return, annual_vol,
             n_simulations, time_horizons, f'{tier.title()} Tier',
-            use_fat_tails=use_fat_tails
+            use_fat_tails=use_fat_tails,
+            df=calibrated_df,
         ),
         # Blend with S&P using calculated correlation
         'blend': _run_blend_simulation_monthly(
             initial_capital, selected_return, annual_vol,
             spy_return, spy_vol, n_simulations, time_horizons,
-            use_fat_tails=use_fat_tails, correlation=correlation
+            use_fat_tails=use_fat_tails, correlation=correlation, df=calibrated_df
         ),
         # Stress scenarios using conservative tier return
         'stress': _run_stress_scenarios_monthly(
             initial_capital, n_simulations, time_horizons,
-            use_fat_tails=use_fat_tails, base_return=stress_base_return
+            use_fat_tails=use_fat_tails, base_return=stress_base_return, df=calibrated_df
         ),
         'spy_baseline': _run_spy_projections_monthly(
             initial_capital, spy_return, spy_vol,
             n_simulations, time_horizons,
-            use_fat_tails=use_fat_tails
+            use_fat_tails=use_fat_tails, df=calibrated_df
         ),
     }
     
@@ -361,7 +378,8 @@ def _run_scenario_simulations_monthly(
     n_simulations: int,
     time_horizons: List[int],
     scenario_name: str,
-    use_fat_tails: bool = True
+    use_fat_tails: bool = True,
+    df: float = T_DEGREES_OF_FREEDOM,
 ) -> Dict:
     """
     Run GBM simulations with monthly time stepping (dt = 1).
@@ -388,7 +406,7 @@ def _run_scenario_simulations_monthly(
     
     for month in range(1, total_months + 1):
         # Generate random shocks with fat tails
-        z = _generate_random_shocks(n_simulations, use_fat_tails)
+        z = _generate_random_shocks(n_simulations, use_fat_tails, df=df)
         
         # GBM with monthly time step (dt = 1 month = 1 unit)
         # S(t+1) = S(t) * exp(monthly_drift + monthly_vol * Z)
@@ -435,7 +453,8 @@ def _run_blend_simulation_monthly(
     n_simulations: int,
     time_horizons: List[int],
     use_fat_tails: bool = True,
-    correlation: float = 0.6
+    correlation: float = 0.6,
+    df: float = T_DEGREES_OF_FREEDOM,
 ) -> Dict:
     """
     Run monthly simulation with properly blended volatility.
@@ -453,7 +472,7 @@ def _run_blend_simulation_monthly(
     return _run_scenario_simulations_monthly(
         initial_capital, blended_return, blended_vol,
         n_simulations, time_horizons, 'Blended Volatility (Monthly)',
-        use_fat_tails=use_fat_tails
+        use_fat_tails=use_fat_tails, df=df
     )
 
 
@@ -462,7 +481,8 @@ def _run_stress_scenarios_monthly(
     n_simulations: int,
     time_horizons: List[int],
     use_fat_tails: bool = True,
-    base_return: float = 0.10
+    base_return: float = 0.10,
+    df: float = T_DEGREES_OF_FREEDOM,
 ) -> Dict:
     """Run monthly stress scenarios with crash/recovery dynamics."""
     stress_results = {}
@@ -491,7 +511,7 @@ def _run_stress_scenarios_monthly(
         monthly_recovery_vol = recovery_vol / np.sqrt(12)
         
         for month in range(1, total_months + 1):
-            z = _generate_random_shocks(n_simulations, use_fat_tails)
+            z = _generate_random_shocks(n_simulations, use_fat_tails, df=df)
             
             if month <= crash_months:
                 month_drift = monthly_crash_drift
@@ -551,13 +571,14 @@ def _run_spy_projections_monthly(
     spy_vol: float,
     n_simulations: int,
     time_horizons: List[int],
-    use_fat_tails: bool = True
+    use_fat_tails: bool = True,
+    df: float = T_DEGREES_OF_FREEDOM,
     ) -> Dict:
     """Run S&P 500 monthly baseline projections."""
     return _run_scenario_simulations_monthly(
         initial_capital, spy_return, spy_vol,
         n_simulations, time_horizons, 'S&P 500 (Monthly)',
-        use_fat_tails=use_fat_tails
+        use_fat_tails=use_fat_tails, df=df
     )
 
 
@@ -624,8 +645,9 @@ def calculate_beat_spy_probability(
     
     # Generate correlated random shocks with the configured tail distribution.
     use_fat_tails = params.get('use_fat_tails', True)
-    z_portfolio = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails)
-    z_orthogonal = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails)
+    t_df = params.get('t_df', T_DEGREES_OF_FREEDOM)
+    z_portfolio = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails, df=t_df)
+    z_orthogonal = _generate_random_shocks(n_simulations, use_fat_tails=use_fat_tails, df=t_df)
     z_spy = correlation * z_portfolio + np.sqrt(max(0, 1 - correlation**2)) * z_orthogonal
     
     # Calculate outcomes at horizon using GBM
