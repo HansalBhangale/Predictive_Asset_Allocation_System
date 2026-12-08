@@ -84,15 +84,30 @@ def compute_pit_value_ratios(
     return df
 
 
+MAX_FILING_LAG_DAYS = 90
+PRICE_MATCH_TOLERANCE = pd.Timedelta(days=7)
+
+
 def compute_targets(
     df: pd.DataFrame,
     daily_prices_df: pd.DataFrame,
     spy_daily_df: pd.DataFrame,
     splits_by_ticker: dict[str, pd.Series] | None = None,
 ) -> pd.DataFrame:
-    """Compute point-in-time forward 1Y and 3Y excess returns from daily prices."""
+    """Compute point-in-time features and quarter-end-anchored forward returns.
+
+    Labels run from the fiscal quarter end to +1Y/+3Y, so every row has one
+    uniform forward window. Anchoring to filing dates instead gives quarters of
+    the same ticker the same window and lets very late filings produce labels
+    whose entry/exit dates are far outside the feature period.
+
+    Rows whose filing arrived more than MAX_FILING_LAG_DAYS after quarter end,
+    and rows dated before the ticker's first traded price, are dropped.
+    """
     result = df.copy()
-    result["quarter_end"] = pd.to_datetime(result["quarter_end"]).dt.normalize()
+    result["quarter_end"] = (
+        pd.to_datetime(result["quarter_end"]).dt.normalize().astype("datetime64[ns]")
+    )
 
     if "filing_date" in result.columns:
         result["available_date"] = pd.to_datetime(result["filing_date"]).dt.normalize()
@@ -102,8 +117,8 @@ def compute_targets(
     else:
         result["available_date"] = result["quarter_end"] + pd.Timedelta(days=60)
 
-    result["target_date_1y"] = result["available_date"] + pd.Timedelta(days=365)
-    result["target_date_3y"] = result["available_date"] + pd.Timedelta(days=1095)
+    result["target_date_1y"] = result["quarter_end"] + pd.Timedelta(days=365)
+    result["target_date_3y"] = result["quarter_end"] + pd.Timedelta(days=1095)
 
     result["available_date"] = result["available_date"].astype("datetime64[ns]")
     result["target_date_1y"] = result["target_date_1y"].astype("datetime64[ns]")
@@ -124,9 +139,9 @@ def compute_targets(
 
     parts = []
     for ticker, g in result.groupby("ticker"):
-        g = g.sort_values("available_date").copy()
         px = daily[daily["ticker"] == ticker].sort_values("date")
         if px.empty:
+            g = g.sort_values("available_date").copy()
             g["entry_price"] = np.nan
             g["entry_price_raw"] = np.nan
             g["fwd_return_1y"] = np.nan
@@ -134,29 +149,39 @@ def compute_targets(
             parts.append(g)
             continue
 
+        # Valuation price at filing date (point-in-time features)
         g = pd.merge_asof(
-            g, px[["date", "entry_price_raw", "entry_price"]],
+            g.sort_values("available_date"),
+            px[["date", "entry_price_raw", "entry_price"]],
             left_on="available_date", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
+        ).drop(columns=["date"])
+
+        # Label entry at quarter end, exit at quarter end + horizon
+        g = pd.merge_asof(
+            g.sort_values("quarter_end"),
+            px[["date", "entry_price"]].rename(columns={"entry_price": "label_entry_price"}),
+            left_on="quarter_end", right_on="date",
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
         g = pd.merge_asof(
             g.sort_values("target_date_1y"),
             px[["date", "entry_price"]].rename(columns={"entry_price": "exit_price_1y"}),
             left_on="target_date_1y", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
         g = pd.merge_asof(
             g.sort_values("target_date_3y"),
             px[["date", "entry_price"]].rename(columns={"entry_price": "exit_price_3y"}),
             left_on="target_date_3y", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
-        g["fwd_return_1y"] = (g["exit_price_1y"] / g["entry_price"]) - 1
-        g["fwd_return_3y"] = (g["exit_price_3y"] / g["entry_price"]) - 1
-        parts.append(g.drop(columns=["exit_price_1y", "exit_price_3y"]))
+        g["fwd_return_1y"] = (g["exit_price_1y"] / g["label_entry_price"]) - 1
+        g["fwd_return_3y"] = (g["exit_price_3y"] / g["label_entry_price"]) - 1
+        parts.append(g.drop(columns=["label_entry_price", "exit_price_1y", "exit_price_3y"]))
 
     result = pd.concat(parts, ignore_index=True)
 
@@ -175,30 +200,44 @@ def compute_targets(
         result["spy_fwd_return_3y"] = np.nan
     else:
         result = pd.merge_asof(
-            result.sort_values("available_date"),
+            result.sort_values("quarter_end"),
             spy.rename(columns={"Close": "spy_entry"}),
-            left_on="available_date", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            left_on="quarter_end", right_on="date",
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
         result = pd.merge_asof(
             result.sort_values("target_date_1y"),
             spy.rename(columns={"Close": "spy_exit_1y"}),
             left_on="target_date_1y", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
         result = pd.merge_asof(
             result.sort_values("target_date_3y"),
             spy.rename(columns={"Close": "spy_exit_3y"}),
             left_on="target_date_3y", right_on="date",
-            direction="forward", tolerance=pd.Timedelta(days=7),
+            direction="forward", tolerance=PRICE_MATCH_TOLERANCE,
         ).drop(columns=["date"])
 
         result["spy_fwd_return_1y"] = (result["spy_exit_1y"] / result["spy_entry"]) - 1
         result["spy_fwd_return_3y"] = (result["spy_exit_3y"] / result["spy_entry"]) - 1
     result["excess_return_1y"] = result["fwd_return_1y"] - result["spy_fwd_return_1y"]
     result["excess_return_3y"] = result["fwd_return_3y"] - result["spy_fwd_return_3y"]
+
+    # One row per ticker-quarter only; late filings and pre-listing periods are
+    # not valid training examples for a quarter-end-anchored label.
+    first_trade = daily.groupby("ticker")["date"].min()
+    first_trade = result["ticker"].map(first_trade)
+    late_filing = (result["available_date"] - result["quarter_end"]).dt.days > MAX_FILING_LAG_DAYS
+    pre_listing = first_trade.isna() | (result["quarter_end"] < first_trade)
+    dropped = int((late_filing | pre_listing).sum())
+    if dropped:
+        logger.info(
+            "Dropping %d rows: filed >%d days late or before first traded price",
+            dropped, MAX_FILING_LAG_DAYS,
+        )
+        result = result.loc[~(late_filing | pre_listing)].copy()
 
     return result.drop(
         columns=["spy_entry", "spy_exit_1y", "spy_exit_3y", "target_date_1y", "target_date_3y"],

@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from sp500_ml.ensemble import WalkForwardEnsemble
+from sp500_ml.evaluation import winsorize_target_returns
 from sp500_ml.model_lgbm import LightGBMModel
 
 MODEL_CONFIGS = {
@@ -99,10 +100,12 @@ def compute_rank_ic_and_spread(
         if pd.notna(ic):
             ics.append(float(ic))
 
+        # Winsorise the raw return so a single 10x label cannot set the spread.
+        target = winsorize_target_returns(grp, "target")
         q90 = grp["pred"].quantile(0.90)
         q10 = grp["pred"].quantile(0.10)
-        top_ret = grp.loc[grp["pred"] >= q90, "target"].mean()
-        bot_ret = grp.loc[grp["pred"] <= q10, "target"].mean()
+        top_ret = target[grp["pred"] >= q90].mean()
+        bot_ret = target[grp["pred"] <= q10].mean()
         if pd.notna(top_ret) and pd.notna(bot_ret):
             spreads.append(float(top_ret - bot_ret))
 
