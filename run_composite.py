@@ -21,6 +21,10 @@ import pandas as pd
 from pathlib import Path
 import sys
 import warnings
+from composite.portfolio_enhanced import (
+    build_portfolio_enhanced, print_enhanced_report,
+    get_enhanced_params, calculate_bucket_weights, load_bond_scores,
+)
 
 warnings.filterwarnings('ignore')
 
@@ -273,11 +277,13 @@ def run_portfolio_generation(
     print("=" * 60)
 
     if use_enhanced:
+        bond_scores = load_bond_scores(script_dir)
         portfolio = build_portfolio_enhanced(
             composite_df, stock_risk_df, investor_risk_score, capital,
             fundamental_df=fundamental_df,
             daily_prices=daily_prices,
             spy_daily=spy_daily,
+            bond_scores=bond_scores,
         )
         print_enhanced_report(portfolio, capital)
     else:
@@ -418,6 +424,9 @@ def main():
         tech_scores = load_model_predictions(str(script_dir / 'output_technical'), 'technical')
         composite_df = compute_composite_scores(fund_scores, tech_scores)
         stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
+        composite_df = compute_composite_scores(fund_scores, tech_scores)
+        stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
+        bond_scores = load_bond_scores(script_dir)
 
         profiles = ['conservative', 'moderate', 'aggressive']
         for profile_key in profiles:
@@ -436,6 +445,7 @@ def main():
                     fundamental_df=fundamental_df,
                     daily_prices=daily_prices,
                     spy_daily=spy_daily,
+                    bond_scores=bond_scores,
                 )
                 print_enhanced_report(portfolio, args.capital)
             else:
