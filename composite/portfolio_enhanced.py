@@ -422,8 +422,7 @@ def _optimize_weights_enhanced(
             return None
         tilted = tilted / tilted.sum()
 
-        # Apply min/max-per-stock caps by clipping then renormalising.
-        tilted = np.clip(tilted, 0.0, max_weight)
+        # Drop dust below min_weight first
         below_min = (tilted > 0) & (tilted < min_weight)
         tilted[below_min] = 0.0
         if tilted.sum() <= 0:
@@ -439,11 +438,36 @@ def _optimize_weights_enhanced(
             return None
         weight_array = weight_array / weight_array.sum()
 
-        # Sector caps on top.
-        if sector_map:
-            weight_array = _apply_sector_constraints(
-                weight_array, tickers, sector_map, max_sector_weight
-            )
+        # Jointly enforce sector cap and per-stock cap via alternating projection
+        for _ in range(10):
+            if sector_map:
+                weight_array = _apply_sector_constraints(
+                    weight_array, tickers, sector_map, max_sector_weight
+                )
+
+            # Iterative water-filling for per-stock max_weight
+            for _ in range(20):
+                excess = np.maximum(weight_array - max_weight, 0.0)
+                if excess.sum() < 1e-10:
+                    break
+                weight_array = np.minimum(weight_array, max_weight)
+                under_cap = (weight_array > 0) & (weight_array < max_weight)
+                if under_cap.sum() == 0:
+                    break
+                weight_array[under_cap] += excess.sum() * (
+                    weight_array[under_cap] / weight_array[under_cap].sum()
+                )
+            weight_array = weight_array / weight_array.sum()
+
+            if not sector_map:
+                break
+
+            sector_totals = {}
+            for w, t in zip(weight_array, tickers):
+                s = sector_map.get(t, 'Unknown')
+                sector_totals[s] = sector_totals.get(s, 0.0) + w
+            if max(sector_totals.values(), default=0.0) <= max_sector_weight + 1e-6:
+                break
 
         # Diagnostic: estimate ex-ante vol from the sample cov for logging only.
         try:

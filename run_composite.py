@@ -399,12 +399,13 @@ def main():
         technical_df = pd.DataFrame()
         print("  Technical features: not found")
 
+    risk_model_path = script_dir / args.risk_model
+
     # Determine investor risk score
     if args.risk_score is not None:
         investor_risk_score = args.risk_score
         print(f"\n  Using custom risk score: {investor_risk_score:.1f}")
     else:
-        risk_model_path = script_dir / args.risk_model
         if risk_model_path.exists():
             investor_risk_score = predict_investor_risk(args.profile, str(risk_model_path))
         else:
