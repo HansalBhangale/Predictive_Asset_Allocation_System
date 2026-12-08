@@ -16,6 +16,8 @@ import os
 import sys
 from pathlib import Path
 from composite.regime import detect_market_regime
+from composite.explain import explain_portfolio_stocks
+from gui.core.data_loader import load_fundamental_model, load_technical_model
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
@@ -296,6 +298,7 @@ def _render_allocation_section(portfolio) -> None:
         render_holdings_pie(portfolio)
     with col2:
         render_holdings_table(portfolio)
+    _render_explainability_section(portfolio)
 
     st.markdown("<br>", unsafe_allow_html=True)
     
@@ -307,6 +310,55 @@ def _render_allocation_section(portfolio) -> None:
 
     st.markdown('<div class="quantum-divider"></div>', unsafe_allow_html=True)
 
+def _render_explainability_section(portfolio: dict) -> None:
+    """Render per-stock SHAP feature drivers for the selected equity holdings."""
+    equity_tickers = [
+        a["ticker"]
+        for a in portfolio.get("allocations", [])
+        if a.get("type") == "Equity"
+    ]
+    if not equity_tickers:
+        return
+
+    with st.expander("🔍 WHY THESE STOCKS? (ML FEATURE DRIVERS)", expanded=False):
+        fund_model, fund_features, fund_df = load_fundamental_model()
+        tech_model, tech_features, tech_df = load_technical_model()
+
+        explanations = explain_portfolio_stocks(
+            tickers=equity_tickers,
+            fund_model=fund_model,
+            fund_features=fund_features,
+            fund_df=fund_df,
+            tech_model=tech_model,
+            tech_features=tech_features,
+            tech_df=tech_df,
+            top_k=3,
+        )
+
+        if not explanations:
+            st.info("Install `shap` (`pip install shap`) to view per-stock ML feature drivers.")
+            return
+
+        selected = st.selectbox(
+            "Select Holding to Inspect",
+            options=list(explanations.keys()),
+            key="shap_ticker_select",
+        )
+        drivers = explanations[selected]
+
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("**FUNDAMENTAL DRIVERS**")
+            for d in drivers.get("fundamental", []):
+                sign = "+" if d["shap"] >= 0 else ""
+                color = "green" if d["shap"] >= 0 else "red"
+                st.markdown(f"- **{d['feature']}**: :{color}[{sign}{d['shap']:.4f}]")
+        with c2:
+            st.markdown("**TECHNICAL DRIVERS**")
+            for d in drivers.get("technical", []):
+                sign = "+" if d["shap"] >= 0 else ""
+                color = "green" if d["shap"] >= 0 else "red"
+                st.markdown(f"- **{d['feature']}**: :{color}[{sign}{d['shap']:.4f}]")
 
 def _render_performance_section(backtest, portfolio, capital) -> None:
     """Render the Performance vs S&P 500 section."""
