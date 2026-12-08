@@ -301,29 +301,15 @@ def run_portfolio_generation(
     return portfolio
 
 
-def run_backtest(
-    fundamental_df: pd.DataFrame,
-    technical_df: pd.DataFrame,
-    daily_prices: pd.DataFrame,
-    spy_daily: pd.DataFrame,
-    output_dir: str = 'output_composite',
-):
-    """Run backtest for all risk buckets."""
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
+def run_backtest_cli(cost_bps: float = 10.0, use_regime: bool = False):
+    """Delegate --backtest to run_backtest.py's CLI entry point."""
+    import subprocess
 
-    # Compute stock risk scores
-    print("\n" + "=" * 60)
-    print("COMPUTING STOCK RISK SCORES FOR BACKTEST")
-    print("=" * 60)
-    stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
-
-    # For backtest, we'd need historical composite scores and actual returns
-    # This is a placeholder — in production, you'd load historical data
-    print("\n  Backtest requires historical data (multiple quarters of scores + actual returns)")
-    print("  This feature will be fully implemented when historical data pipeline is ready.")
-
-    return {}
+    script_path = Path(__file__).parent / 'run_backtest.py'
+    cmd = [sys.executable, str(script_path), '--cost-bps', str(cost_bps)]
+    if use_regime:
+        cmd.append('--use-regime')
+    return subprocess.run(cmd, check=True)
 
 
 def main():
@@ -339,7 +325,7 @@ def main():
     parser.add_argument('--output', type=str, default='output_composite',
                        help='Output directory')
     parser.add_argument('--backtest', action='store_true',
-                       help='Run backtest for all risk buckets')
+                       help='Run the full out-of-sample backtest via run_backtest.py')
     parser.add_argument('--compare', action='store_true',
                        help='Compare portfolios across profiles')
     parser.add_argument('--risk-model', type=str,
@@ -351,6 +337,9 @@ def main():
                        help='Use original portfolio builder')
 
     args = parser.parse_args()
+    if args.backtest:
+        run_backtest_cli()
+        return
 
     script_dir = Path(__file__).parent
     output_dir = script_dir / args.output
@@ -452,9 +441,6 @@ def main():
             else:
                 portfolio = build_portfolio(composite_df, stock_risk_df, rs, args.capital)
                 print_portfolio_report(portfolio, args.capital)
-
-    elif args.backtest:
-        run_backtest(fundamental_df, technical_df, daily_prices, spy_daily, str(output_dir))
 
     else:
         # Single portfolio generation
