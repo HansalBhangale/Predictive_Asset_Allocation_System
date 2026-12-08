@@ -364,39 +364,39 @@ def run_walk_forward_train(
         build_ensemble=True,
     )
 
-    # Aggregate results
-    fold_ics = [r['val_ic'] for r in fold_results]
-    fold_test_ics = [r['test_ic'] for r in fold_results]
-    valid_test_ics = [ic for ic in fold_test_ics if ic is not None]
+    holdout_metrics = getattr(ensemble, 'holdout_metrics', None)
 
     print("\n" + "=" * 60)
-    print("WALK-FORWARD RESULTS")
+    print("WALK-FORWARD RESULTS (DISJOINT FOLDS + SINGLE FINAL HOLDOUT)")
     print("=" * 60)
-    print(f"\nValidation IC: {np.mean(fold_ics):.4f} ± {np.std(fold_ics):.4f}")
-    if valid_test_ics:
-        mean_test_ic = float(np.mean(valid_test_ics))
-        std_test_ic = float(np.std(valid_test_ics))
-        print(f"Test IC:       {mean_test_ic:.4f} ± {std_test_ic:.4f}")
-    else:
-        mean_test_ic = None
-        std_test_ic = None
-        print("Test IC:       N/A")
+    print("\nPer-Fold Disjoint Validation (purged by label_end_date):")
+    for r in fold_results:
+        print(
+            f"  Fold {r['fold']}: Train={r['train_period']} (purged={r['n_purged_train']}) | "
+            f"Val={r['val_period']} (n={r['n_val']}) | "
+            f"Val IC={r['val_ic']:+.4f} (Spearman={r['val_spearman']:+.4f}, p={r['val_ic_p']:.4f})"
+        )
 
-    for i, r in enumerate(fold_results):
-        test_ic = f"{r['test_ic']:.4f}" if r['test_ic'] is not None else "N/A"
-        print(f"  Fold {i+1}: Val IC={r['val_ic']:.4f}, Test IC={test_ic}, Features={r['n_features']}")
+    if holdout_metrics:
+        print("\nHeadline Out-of-Sample Final Holdout (untouched by all folds):")
+        print(f"  Period:          {holdout_metrics['period']} (n={holdout_metrics['n_samples']}, {holdout_metrics['n_quarters']} quarters)")
+        print(f"  Holdout IC:      {holdout_metrics['ic']:+.4f} (p={holdout_metrics['ic_p']:.4g})")
+        print(f"  Holdout Rank IC: {holdout_metrics['spearman']:+.4f}")
+        if holdout_metrics['mean_quarterly_rank_ic'] is not None:
+            print(
+                f"  Mean Qtr RankIC: {holdout_metrics['mean_quarterly_rank_ic']:+.4f} "
+                f"({holdout_metrics['pct_positive_quarters']:.0%} positive quarters)"
+            )
 
-    # Save walk-forward results
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
     wf_metrics = {
+        'purge_method': 'label_end_date',
+        'holdout_start_year': TIME_SPLIT['test_start_year'],
+        'n_splits': len(fold_results),
         'fold_results': fold_results,
-        'mean_val_ic': float(np.mean(fold_ics)),
-        'std_val_ic': float(np.std(fold_ics)),
-        'mean_test_ic': mean_test_ic,
-        'std_test_ic': std_test_ic,
-        'n_splits': n_splits,
+        'final_holdout': holdout_metrics,
     }
     save_metrics(wf_metrics, str(output_path / 'walk_forward_metrics.json'))
 
