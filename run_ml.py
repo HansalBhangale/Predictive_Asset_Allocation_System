@@ -478,7 +478,7 @@ def run_risk(
     # Validate risk scores
     print("\nValidating risk scores...")
     target_col = 'excess_return_1y'
-    risk_metrics = risk_scorer.validate_risk_scores(risk_scores, test_df, target_col)
+    risk_metrics = risk_scorer.validate_risk_scores(risk_scores, test_df, target_col, volatility_col='return_volatility')
 
     # Save risk scores
     output_path = Path(output_dir)
