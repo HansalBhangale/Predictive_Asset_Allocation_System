@@ -284,7 +284,8 @@ def walk_forward_cv(
 
     dev_quarters = sorted(dev_period.unique())
     min_train_quarters = 16  # 4-year minimum training history
-    purge_quarters = max(1, int(np.ceil(h_months / 3.0)))
+    gap_quarters = max(0, int(gap)) if gap is not None else 0
+    purge_quarters = max(1, gap_quarters, int(np.ceil(h_months / 3.0)))
 
     val_pool_start = min_train_quarters + purge_quarters
     if val_pool_start >= len(dev_quarters):
@@ -313,7 +314,12 @@ def walk_forward_cv(
         val_end_dt = val_periods[-1].end_time.normalize()
 
         # Strictly disjoint validation block; training purged by exact label_end_date
-        train_mask = (dev_obs < val_start_dt) & (dev_label_end < val_start_dt)
+        gap_cutoff_period = val_periods[0] - gap_quarters
+        train_mask = (
+            (dev_obs < val_start_dt)
+            & (dev_label_end < val_start_dt)
+            & (dev_period <= gap_cutoff_period)
+        )
         val_mask = dev_period.isin(val_periods)
         n_purged_train = int(((dev_obs < val_start_dt) & ~train_mask).sum())
 
