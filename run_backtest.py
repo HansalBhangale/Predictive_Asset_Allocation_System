@@ -316,6 +316,19 @@ def compute_factor_attribution(q_returns, quarters, daily_prices, spy_daily):
         'betas': betas,
     }
 
+def select_latest_fundamentals(fundamental_df, as_of):
+    """
+    Return (history, latest) using only fundamentals publicly filed by `as_of`.
+
+    SEC filing date (available_date) is the point-in-time availability, not the
+    fiscal quarter_end; filtering on quarter_end leaks future filings.
+    """
+    date_col = 'available_date' if 'available_date' in fundamental_df.columns else 'quarter_end'
+    history = fundamental_df[fundamental_df[date_col] <= as_of]
+    latest = history.sort_values(date_col).groupby('ticker').last().reset_index()
+    return history, latest
+
+
 def run_backtest(
     daily_prices,
     fundamental_df,
@@ -350,6 +363,8 @@ def run_backtest(
 
     # Get quarter-end dates from fundamental data
     fundamental_df['quarter_end'] = pd.to_datetime(fundamental_df['quarter_end'])
+    if 'available_date' in fundamental_df.columns:
+        fundamental_df['available_date'] = pd.to_datetime(fundamental_df['available_date'])
     quarters = sorted(fundamental_df['quarter_end'].dt.to_period('Q').unique())
     quarters = [q.to_timestamp(how='end') for q in quarters]
     quarters = [q for q in quarters if q >= pd.Timestamp('2022-01-01')]
@@ -381,17 +396,15 @@ def run_backtest(
 
     for i, q_end in enumerate(quarters):
         print(f"  [{i+1}/{len(quarters)}] Backtesting {q_end.strftime('%Y-%m-%d')}...", flush=True)
-        # Get data up to this quarter
-        hist_fund = fundamental_df[fundamental_df['quarter_end'] <= q_end].copy()
+        # Get data filed (not just fiscal periods ended) by this quarter
+        hist_fund, latest_fund = select_latest_fundamentals(fundamental_df, q_end)
         hist_daily = daily_prices[daily_prices['date'] <= q_end].copy()
         hist_spy = spy_daily[spy_daily['date'] <= q_end].copy()
 
         if len(hist_fund) < 100 or len(hist_daily) < 100:
             continue
 
-        # Generate predictions for this quarter's latest data
-        # Use the latest quarter's data for each ticker
-        latest_fund = hist_fund.sort_values('quarter_end').groupby('ticker').last().reset_index()
+        # Generate predictions for this quarter's latest filed data
         latest_daily = hist_daily.sort_values('date').groupby('ticker').last().reset_index()
 
         # Load models and generate predictions

@@ -52,8 +52,8 @@ def compute_stock_risk_scores(
         SPY daily data with columns: date, adj_close
     fundamental_df : pd.DataFrame, optional
         Fundamental data for leverage, earnings vol, valuation risk.
-        Columns: ticker, quarter_end, total_debt, stockholders_equity,
-                 revenue, pe_ratio, sector
+        Columns: ticker, quarter_end, available_date, total_debt,
+                 stockholders_equity, revenue, pe_ratio, sector
 
     Returns
     -------
@@ -138,8 +138,9 @@ def compute_stock_risk_scores(
 
     # Add fundamental-based components if available
     if fundamental_df is not None:
-        # Get latest fundamental data per ticker
-        fund_latest = fundamental_df.sort_values('quarter_end').groupby('ticker').last().reset_index()
+        # Get latest fundamental data per ticker (by filing date when known)
+        pit_col = 'available_date' if 'available_date' in fundamental_df.columns else 'quarter_end'
+        fund_latest = fundamental_df.sort_values(pit_col).groupby('ticker').last().reset_index()
 
         # 5. Leverage (debt-to-equity)
         if 'total_debt' in fund_latest.columns and 'stockholders_equity' in fund_latest.columns:
