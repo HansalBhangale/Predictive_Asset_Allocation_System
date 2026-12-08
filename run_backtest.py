@@ -369,6 +369,7 @@ def run_backtest(
     prev_weights = {name: {} for name in profiles}
     spy_q_returns = []
     regime_counts = {'Risk-On': 0, 'Neutral': 0, 'Risk-Off': 0}
+    holdings_records = []
     cash_q_ret = 0.0075  # ~3.0% annualized T-bill/cash proxy for defensive sleeve
 
     # For each quarter, generate predictions and build portfolios
@@ -473,6 +474,30 @@ def run_backtest(
 
             # Scale equity weights by eq_exp so turnover captures moving into/out of cash
             eff_w = {k: v * eq_exp for k, v in curr_w.items()}
+            sorted_w = sorted(eff_w.items(), key=lambda x: x[1], reverse=True)
+            for ticker, w in sorted_w:
+                holdings_records.append({
+                    'quarter': q_end_str,
+                    'profile': name,
+                    'regime': regime_info['regime'] if use_regime else 'Static',
+                    'ticker': ticker,
+                    'weight_pct': round(w * 100, 2),
+                    'capital_allocated': round(w * capital, 2),
+                })
+            if eq_exp < 1.0:
+                holdings_records.append({
+                    'quarter': q_end_str,
+                    'profile': name,
+                    'regime': regime_info['regime'] if use_regime else 'Static',
+                    'ticker': 'CASH / T-BILL',
+                    'weight_pct': round((1.0 - eq_exp) * 100, 2),
+                    'capital_allocated': round((1.0 - eq_exp) * capital, 2),
+                })
+
+            # Print a compact 1-line portfolio snapshot in the terminal
+            top_str = ", ".join(f"{t} {w*100:.1f}%" for t, w in sorted_w[:6])
+            cash_str = f" | CASH {(1.0 - eq_exp)*100:.0f}%" if eq_exp < 1.0 else ""
+            print(f"      [{name}] ({len(sorted_w)} stocks): {top_str}{cash_str}")
             if prev_weights[name]:
                 all_t = set(eff_w) | set(prev_weights[name])
                 traded_vol = sum(abs(eff_w.get(t, 0.0) - prev_weights[name].get(t, 0.0)) for t in all_t)
@@ -556,6 +581,11 @@ def run_backtest(
             print(f" {'N/A':>12}")
         else:
             print(f" {spy_ret:>+11.2%}")
+
+    if holdings_records:
+        holdings_df = pd.DataFrame(holdings_records)
+        holdings_df.to_csv("backtest_holdings.csv", index=False)
+        print(f"\n  Saved {len(holdings_df)} holding rows across all quarters to backtest_holdings.csv")
 
     # Summary statistics
     print("\n" + "=" * 80)
