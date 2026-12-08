@@ -186,7 +186,7 @@ Uses monthly Geometric Brownian Motion (GBM) with Student's $t$ ($\text{df}=5$) 
 
 ## 📈 Performance — Honest Post-Fix Numbers
 
-All metrics below were regenerated **after** removing look-ahead bias (point-in-time `available_date` alignment, Q1–Q4 derivation, strict feature allow-listing, and 4-quarter purged walk-forward splits).
+The portfolio metrics below were regenerated **after** removing look-ahead bias (point-in-time `available_date` alignment, Q1–Q4 derivation, strict feature allow-listing, and 4-quarter purged walk-forward splits) and anchoring fundamental labels to quarter-end.
 
 ### 1. Model Signal Accuracy (2006–2026 Walk-Forward & 2022–2025 OOS Test)
 
@@ -197,19 +197,32 @@ All metrics below were regenerated **after** removing look-ahead bias (point-in-
 | **Stock Risk Scorer** | — | — | Quartile Monotonic: **True** (`Q1 std = 0.85` → `Q4 std = 1.52`) | — | **Validated** |
 | **Bond ML (LGBM)** | `-0.0632` (Val) | — | Train IC `0.6274` (Overfit; replaced by rules-based scorer) | `-0.0356` | Rules-based used in prod |
 
-### 2. Out-of-Sample Portfolio Backtest (2022–2026, 19 Rolling 1-Year Periods)
+### 2. Out-of-Sample Portfolio Backtest (2022–2026)
 
-| Profile | Avg 1-Year Return | Annualized Vol | Sharpe Ratio | Win Rate |
-|---------|-------------------|----------------|--------------|----------|
-| **Conservative** | `+12.13%` | `10.61%` | `1.14` | `84%` |
-| **Moderate** | `+13.49%` | `10.12%` | `1.33` | `95%` |
-| **Aggressive** | `+28.14%` | `17.80%` | `1.58` | `89%` |
-| **S&P 500 (SPY)** | `+15.88%` | `11.23%` | `1.41` | `84%` |
+**Rolling 1-year total returns** — 15 fully matured 1-year windows, overlapping, equity + cash, gross of transaction costs:
+
+| Profile | Avg 1Y Total Return | Std of 1Y Returns | Return / Vol (1Y) | % Positive 1Y |
+|---------|--------------------|-------------------|-------------------|---------------|
+| **Conservative** | `+9.80%` | `4.56%` | `2.15` | `93%` |
+| **Moderate** | `+15.71%` | `9.40%` | `1.67` | `100%` |
+| **Aggressive** | `+49.05%` | `24.62%` | `1.99` | `93%` |
+| **S&P 500 (SPY)** | `+19.22%` | `9.67%` | `1.99` | `93%` |
+
+**Quarterly rebalanced path** — non-overlapping quarters, net of 10 bps/side:
+
+| Profile | CAGR | Vol | Sharpe | Max Drawdown |
+|---------|------|-----|--------|--------------|
+| **Conservative** | `+6.84%` | `6.66%` | `1.03` | `-4.75%` |
+| **Moderate** | `+13.22%` | `7.89%` | `1.64` | `-5.54%` |
+| **Aggressive** | `+31.41%` | `23.86%` | `1.29` | `-16.79%` |
+| **S&P 500 (SPY)** | `+11.99%` | `15.47%` | `0.82` | `-20.25%` |
+
+The backtest uses the `composite/portfolio.py` glide path: 55% / 70% / 90% equity, with the remainder held as cash at ~3%/yr. The bond sleeve in the production glide path above is not modeled in `run_backtest.py`, so non-equity is proxied by cash.
 
 ### ⚠️ Known Limitations & Honest Caveats
-1. **ML Stock-Picking Alpha Is Currently Near Zero:** With walk-forward Test ICs of `+0.011` (Fundamental) and `-0.007` (Technical), current portfolio performance is driven primarily by **risk bucketing, diversification, and beta exposure** rather than ML stock selection.
+1. **ML Stock-Picking Alpha Is Currently Weak:** Walk-forward Test IC remains modest (`output/walk_forward_metrics.json`); a large share of realized performance still comes from **risk bucketing, diversification, and beta exposure** rather than ML stock selection.
 2. **Missing YTD Cash Flows & Value Ratios:** SEC 10-Q cash flows are reported Year-to-Date (180d/270d), causing ~92.5% missingness in cash-flow features under the 120-day quarterly duration filter. Adding YTD differencing and leak-free point-in-time Value ratios (`earnings_yield`, `book_to_market`, `fcf_yield`) is the primary roadmap item to improve Fundamental IC.
-3. **Backtest Realism:** The table above reports **gross** rolling 1-year returns on current S&P 500 constituents (survivorship bias applies) and does not yet deduct transaction costs/slippage in `run_backtest.py`.
+3. **Backtest Realism:** The rolling 1-year table is **gross** of costs; the quarterly rebalanced table is **net of 10 bps/side**. Both use current S&P 500 constituents, so survivorship bias still applies. The 20-quarter window only contributes 15 fully matured 1-year observations (2022Q1–2025Q3); newer quarters are excluded until their window matures.
 
 ---
 

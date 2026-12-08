@@ -59,8 +59,16 @@ def load_model_predictions_from_data(model_path, scaler_path, data_df, feature_c
     return {ticker: float(pred) for ticker, pred in zip(data_df['ticker'].values, preds)}
 
 
+FULL_YEAR_TOLERANCE = pd.Timedelta(days=7)
+
+
+def total_portfolio_return(equity_weight, equity_return, cash_return):
+    """Total return of the equity sleeve plus the cash sleeve."""
+    return equity_weight * equity_return + (1.0 - equity_weight) * cash_return
+
+
 def compute_1y_forward_returns(daily_prices):
-    """Compute 1-year forward returns for each stock at each quarter-end."""
+    """Compute fully matured 1-year forward returns at each quarter-end."""
     daily_prices = daily_prices.copy()
     daily_prices['date'] = pd.to_datetime(daily_prices['date'])
     daily_prices = daily_prices.sort_values(['ticker', 'date'])
@@ -88,14 +96,17 @@ def compute_1y_forward_returns(daily_prices):
             after = grp[mask_after]
             if len(after) == 0:
                 continue
-            price_end = after.iloc[-1]['adj_close']
+            end_row = after.iloc[-1]
+            if target_date - end_row['date'] > FULL_YEAR_TOLERANCE:
+                continue  # data ends before the window matures
+            price_end = end_row['adj_close']
 
             fwd_return = (price_end / price_start) - 1
             returns_data.append({
                 'ticker': ticker,
                 'quarter_end': q_end,
                 'start_date': actual_date,
-                'end_date': after.iloc[-1]['date'],
+                'end_date': end_row['date'],
                 'fwd_return_1y': fwd_return,
             })
 
@@ -132,11 +143,15 @@ def compute_spy_returns(spy_daily):
         after = spy[mask_after]
         if len(after) == 0:
             continue
-        price_end = after.iloc[-1]['adj_close']
+        end_row = after.iloc[-1]
+        if target_date - end_row['date'] > FULL_YEAR_TOLERANCE:
+            continue  # data ends before the window matures
+        price_end = end_row['adj_close']
 
         fwd_return = (price_end / price_start) - 1
         spy_returns.append({
             'quarter_end': q_end_ts,
+            'end_date': end_row['date'],
             'spy_return_1y': fwd_return,
         })
 
@@ -386,6 +401,7 @@ def run_backtest(
     regime_counts = {'Risk-On': 0, 'Neutral': 0, 'Risk-Off': 0}
     holdings_records = []
     cash_q_ret = 0.0075  # ~3.0% annualized T-bill/cash proxy for defensive sleeve
+    cash_1y = (1.0 + cash_q_ret) ** 4 - 1.0
 
     # For each quarter, generate predictions and build portfolios
     print(f"\n  Backtesting {len(quarters)} quarters...")
@@ -485,8 +501,11 @@ def run_backtest(
             if w_sum > 0:
                 curr_w = {k: v / w_sum for k, v in curr_w.items()}
 
-            # Scale equity weights by eq_exp so turnover captures moving into/out of cash
-            eff_w = {k: v * eq_exp for k, v in curr_w.items()}
+            # Total exposure = profile glide path (55/70/90%) x regime overlay.
+            exposure = (portfolio['equity_weight'] / 100.0) * eq_exp
+
+            # Scale equity weights so turnover captures moving into/out of cash
+            eff_w = {k: v * exposure for k, v in curr_w.items()}
             sorted_w = sorted(eff_w.items(), key=lambda x: x[1], reverse=True)
             for ticker, w in sorted_w:
                 holdings_records.append({
@@ -497,19 +516,19 @@ def run_backtest(
                     'weight_pct': round(w * 100, 2),
                     'capital_allocated': round(w * capital, 2),
                 })
-            if eq_exp < 1.0:
+            if exposure < 1.0:
                 holdings_records.append({
                     'quarter': q_end_str,
                     'profile': name,
                     'regime': regime_info['regime'] if use_regime else 'Static',
                     'ticker': 'CASH / T-BILL',
-                    'weight_pct': round((1.0 - eq_exp) * 100, 2),
-                    'capital_allocated': round((1.0 - eq_exp) * capital, 2),
+                    'weight_pct': round((1.0 - exposure) * 100, 2),
+                    'capital_allocated': round((1.0 - exposure) * capital, 2),
                 })
 
             # Print a compact 1-line portfolio snapshot in the terminal
             top_str = ", ".join(f"{t} {w*100:.1f}%" for t, w in sorted_w[:6])
-            cash_str = f" | CASH {(1.0 - eq_exp)*100:.0f}%" if eq_exp < 1.0 else ""
+            cash_str = f" | CASH {(1.0 - exposure)*100:.0f}%" if exposure < 1.0 else ""
             print(f"      [{name}] ({len(sorted_w)} stocks): {top_str}{cash_str}")
             if prev_weights[name]:
                 all_t = set(eff_w) | set(prev_weights[name])
@@ -530,7 +549,9 @@ def run_backtest(
 
             if q_w_tot > 0:
                 eq_sleeve_ret = q_gross / q_w_tot
-                net_q_ret = (eq_exp * eq_sleeve_ret) + ((1.0 - eq_exp) * cash_q_ret) - tx_cost
+                net_q_ret = total_portfolio_return(
+                    exposure, eq_sleeve_ret, cash_q_ret
+                ) - tx_cost
                 q_net_returns[name].append(net_q_ret)
             else:
                 q_net_returns[name].append(np.nan)
@@ -556,8 +577,10 @@ def run_backtest(
                         total_weight += weight
 
             if total_weight > 0:
-                port_ret = port_ret / total_weight
-                portfolio_returns[name].append(port_ret)
+                eq_sleeve_ret = port_ret / total_weight
+                portfolio_returns[name].append(
+                    total_portfolio_return(exposure, eq_sleeve_ret, cash_1y)
+                )
             else:
                 portfolio_returns[name].append(np.nan)
 
@@ -574,7 +597,8 @@ def run_backtest(
         quarter_labels.append(q_end.strftime('%Y-%m'))
 
     # Compute results
-    print("\n" + "-" * 80)
+    print("\n  Rolling 1-year TOTAL returns (equity sleeve + cash), overlapping, gross of costs")
+    print("-" * 80)
     print(f"  {'Quarter':<12}", end='')
     for name in profiles:
         print(f" {name:>14}", end='')
@@ -602,7 +626,7 @@ def run_backtest(
 
     # Summary statistics
     print("\n" + "=" * 80)
-    print(" BACKTEST SUMMARY")
+    print(" ROLLING 1-YEAR SUMMARY (OVERLAPPING WINDOWS, GROSS OF COSTS)")
     print("=" * 80)
 
     print(f"\n  {'Metric':<25}", end='')
@@ -614,36 +638,33 @@ def run_backtest(
     for name in profiles:
         rets = np.array([r for r in portfolio_returns[name] if not np.isnan(r)])
         if len(rets) > 0:
-            ann_ret = np.mean(rets)
-            ann_vol = np.std(rets)
-            sharpe = ann_ret / (ann_vol + 1e-10)
+            mean_ret = np.mean(rets)
+            std_ret = np.std(rets)
+            ret_vol = mean_ret / (std_ret + 1e-10)
             win_rate = np.mean(rets > 0)
             print(f"  {name:<25}")
-            print(f"    Periods:              {len(rets)}")
-            print(f"    Avg 1-Year Return:    {np.mean(rets):+.2%}")
-            print(f"    Annualized Return:    {ann_ret:+.2%}")
-            print(f"    Annualized Vol:       {ann_vol:.2%}")
-            print(f"    Sharpe Ratio:         {sharpe:.2f}")
-            print(f"    Win Rate:             {win_rate:.0%}")
+            print(f"    Matured 1Y Windows:   {len(rets)}")
+            print(f"    Avg 1Y Total Return:  {mean_ret:+.2%}")
+            print(f"    Std of 1Y Returns:    {std_ret:.2%}")
+            print(f"    Return / Vol (1Y):    {ret_vol:.2f}")
+            print(f"    % Positive 1Y:        {win_rate:.0%}")
         else:
             print(f"  {name:<25}: No valid periods")
 
     spy_rets_arr = np.array([r for r in spy_returns_list if not np.isnan(r)])
     if len(spy_rets_arr) > 0:
-        spy_ann = np.mean(spy_rets_arr)
+        spy_mean = np.mean(spy_rets_arr)
         spy_vol = np.std(spy_rets_arr)
-        spy_sharpe = spy_ann / (spy_vol + 1e-10)
         print(f"\n  S&P 500 Benchmark:")
-        print(f"    Periods:              {len(spy_rets_arr)}")
-        print(f"    Avg 1-Year Return:    {np.mean(spy_rets_arr):+.2%}")
-        print(f"    Annualized Return:    {spy_ann:+.2%}")
-        print(f"    Annualized Vol:       {spy_vol:.2%}")
-        print(f"    Sharpe Ratio:         {spy_sharpe:.2f}")
-        print(f"    Win Rate:             {np.mean(spy_rets_arr > 0):.0%}")
+        print(f"    Matured 1Y Windows:   {len(spy_rets_arr)}")
+        print(f"    Avg 1Y Total Return:  {spy_mean:+.2%}")
+        print(f"    Std of 1Y Returns:    {spy_vol:.2%}")
+        print(f"    Return / Vol (1Y):    {spy_mean / (spy_vol + 1e-10):.2f}")
+        print(f"    % Positive 1Y:        {np.mean(spy_rets_arr > 0):.0%}")
 
     print("\n" + "=" * 80)
     print("\n" + "=" * 80)
-    print(f" INSTITUTIONAL MARK-TO-MARKET SUMMARY (Quarterly Rebalance, {cost_bps:.0f} bps/side)")
+    print(f" INSTITUTIONAL MARK-TO-MARKET SUMMARY (Non-Overlapping Quarterly, Net of {cost_bps:.0f} bps/side)")
     print("=" * 80)
     print(f"  {'Profile':<14} {'CAGR':>8} {'Vol':>8} {'Sharpe':>8} {'Sortino':>8} {'MaxDD':>9} {'Calmar':>8} {'Turnover':>9}")
     print("  " + "-" * 76)
