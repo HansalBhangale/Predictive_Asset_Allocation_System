@@ -15,10 +15,11 @@ Mirrors the core flow of app.py with three additions:
 import os
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+import numpy as np
 from composite.regime import detect_market_regime
 from composite.explain import explain_portfolio_stocks
 from gui.core.data_loader import load_fundamental_model, load_technical_model
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
 
@@ -205,14 +206,11 @@ def _generate_portfolio(user_inputs) -> None:
         }
     st.session_state.regime_info = regime_info
 
-    # ── Step 4 · Build portfolio with regime-adjusted exposure ───────────
-    eq_exp = regime_info["equity_exposure"]
-    equity_capital = user_inputs["capital"] * eq_exp
-    cash_capital = user_inputs["capital"] - equity_capital
 
+    # ── Step 4 · Build portfolio with regime-adjusted exposure ───────────
     portfolio = build_investor_portfolio(
         risk_score=risk_score,
-        capital=equity_capital,
+        capital=user_inputs["capital"],
         use_enhanced=True,
         use_sentiment=True,
         fund_weight=regime_info["fund_weight"],
