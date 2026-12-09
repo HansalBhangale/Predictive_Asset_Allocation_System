@@ -377,9 +377,16 @@ def run_backtest(
     fundamental_df['quarter_end'] = pd.to_datetime(fundamental_df['quarter_end'])
     if 'available_date' in fundamental_df.columns:
         fundamental_df['available_date'] = pd.to_datetime(fundamental_df['available_date'])
+    max_price_date = min(
+        pd.to_datetime(daily_prices['date']).max(),
+        pd.to_datetime(spy_daily['date']).max(),
+    )
     quarters = sorted(fundamental_df['quarter_end'].dt.to_period('Q').unique())
     quarters = [q.to_timestamp(how='end') for q in quarters]
-    quarters = [q for q in quarters if q >= pd.Timestamp('2022-01-01')]
+    quarters = [
+        q for q in quarters
+        if pd.Timestamp('2022-01-01') <= q <= max_price_date + FULL_YEAR_TOLERANCE
+    ]
     q_fwd_returns = compute_quarterly_forward_returns(daily_prices, quarters)
     q_ret_lookup = q_fwd_returns.set_index(['ticker', 'q_str'])['fwd_return_q'].to_dict()
     spy_q_lookup = compute_spy_quarterly_returns(spy_daily, quarters)
