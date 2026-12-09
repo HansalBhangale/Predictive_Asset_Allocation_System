@@ -206,7 +206,7 @@ def compute_spy_quarterly_returns(spy_daily, quarters):
     return out
 
 
-def compute_institutional_metrics(q_returns, turnovers=None):
+def compute_institutional_metrics(q_returns, turnovers=None, rf_annual: float = 0.04):
     """Compute CAGR, Vol, Sharpe, Sortino, Max Drawdown, Calmar from quarterly net returns."""
     rets = np.array([r for r in q_returns if not np.isnan(r)], dtype=float)
     n = len(rets)
@@ -217,11 +217,14 @@ def compute_institutional_metrics(q_returns, turnovers=None):
     years = n / 4.0
     cagr = (equity[-1] ** (1.0 / years)) - 1.0
     ann_vol = np.std(rets, ddof=1) * np.sqrt(4.0) if n > 1 else 0.0
-    sharpe = (np.mean(rets) * 4.0) / (ann_vol + 1e-10)
 
-    downside = rets[rets < 0]
+    rf_q = rf_annual / 4.0
+    excess_rets = rets - rf_q
+    sharpe = (np.mean(excess_rets) * 4.0) / (ann_vol + 1e-10)
+
+    downside = excess_rets[excess_rets < 0]
     downside_vol = np.sqrt(np.mean(downside ** 2)) * np.sqrt(4.0) if len(downside) > 0 else 0.0
-    sortino = (np.mean(rets) * 4.0) / (downside_vol + 1e-10) if downside_vol > 0 else np.inf
+    sortino = (np.mean(excess_rets) * 4.0) / (downside_vol + 1e-10) if downside_vol > 0 else np.inf
 
     running_max = np.maximum.accumulate(equity)
     drawdowns = (equity / running_max) - 1.0
@@ -240,7 +243,6 @@ def compute_institutional_metrics(q_returns, turnovers=None):
         'win_rate': float(np.mean(rets > 0)),
         'avg_turnover': float(np.mean(turnovers)) if turnovers else 0.0,
     }
-
 
 def compute_factor_attribution(q_returns, quarters, daily_prices, spy_daily):
     """
@@ -395,7 +397,7 @@ def run_backtest(
     spy_q_returns = []
     regime_counts = {'Risk-On': 0, 'Neutral': 0, 'Risk-Off': 0}
     holdings_records = []
-    cash_q_ret = 0.0075  # ~3.0% annualized T-bill/cash proxy for defensive sleeve
+    cash_q_ret = 0.01  
     cash_1y = (1.0 + cash_q_ret) ** 4 - 1.0
     # Load technical features once before the loop (avoid re-reading 32 MB CSV every quarter)
     tech_features_path = Path('output_technical/technical_features.csv')

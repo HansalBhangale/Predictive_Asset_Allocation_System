@@ -108,7 +108,7 @@ def calculate_real_backtest(
     start_date: str = '2024-01-01',
     commission_bps: float = DEFAULT_COMMISSION_BPS,
     slippage_bps: float = DEFAULT_SLIPPAGE_BPS,
-    cash_annual_rate: float = 0.03,
+    cash_annual_rate: float = 0.04,
 ) -> Dict:
     """
     Calculate real backtest using historical price data across a common window
