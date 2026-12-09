@@ -21,28 +21,17 @@ import pandas as pd
 from pathlib import Path
 import sys
 import warnings
+from composite.loaders import load_daily_prices_panel, load_risk_model_artifact
 
 warnings.filterwarnings('ignore')
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-# Stub classes needed for unpickling the risk model
-class PCABasedRiskScorer:
-    def __init__(self, df=None): self.df = df
-class EmpiricalCorrelationScorer:
-    def __init__(self, df=None): self.df = df
-
 from composite.scorer import compute_composite_scores
 from composite.stock_risk import compute_stock_risk_scores
-from composite.portfolio import (
-    build_portfolio, print_portfolio_report,
-    get_investor_params, get_assigned_buckets,
-)
 from composite.portfolio_enhanced import (
-    build_portfolio_enhanced, print_enhanced_report,
-    get_enhanced_params, calculate_bucket_weights,
+    build_portfolio_enhanced, print_enhanced_report, load_bond_scores,
 )
-from composite.backtest import backtest_all_buckets, print_backtest_summary
 
 
 # =============================================================================
@@ -115,8 +104,7 @@ INVESTOR_PROFILES = {
 def predict_investor_risk(profile_key: str, risk_model_path: str) -> float:
     """Predict investor risk score from profile using trained model."""
     try:
-        with open(risk_model_path, 'rb') as f:
-            risk_data = pickle.load(f)
+        risk_data = load_risk_model_artifact(risk_model_path)
         model = risk_data['model']
         feature_names = risk_data['features']
 
@@ -208,7 +196,6 @@ def run_portfolio_generation(
     capital: float = 100_000,
     output_dir: str = 'output_composite',
     script_dir: Path = None,
-    use_enhanced: bool = True,
 ) -> dict:
     """
     Full pipeline: score stocks → compute risk → build portfolio.
@@ -272,17 +259,15 @@ def run_portfolio_generation(
     print("STEP 3: BUILDING RISK-MATCHED PORTFOLIO")
     print("=" * 60)
 
-    if use_enhanced:
-        portfolio = build_portfolio_enhanced(
-            composite_df, stock_risk_df, investor_risk_score, capital,
-            fundamental_df=fundamental_df,
-            daily_prices=daily_prices,
-            spy_daily=spy_daily,
-        )
-        print_enhanced_report(portfolio, capital)
-    else:
-        portfolio = build_portfolio(composite_df, stock_risk_df, investor_risk_score, capital)
-        print_portfolio_report(portfolio, capital)
+    bond_scores = load_bond_scores(script_dir)
+    portfolio = build_portfolio_enhanced(
+        composite_df, stock_risk_df, investor_risk_score, capital,
+        fundamental_df=fundamental_df,
+        daily_prices=daily_prices,
+        spy_daily=spy_daily,
+        bond_scores=bond_scores,
+    )
+    print_enhanced_report(portfolio, capital)
 
     # Save results
     with open(output_path / 'portfolio.json', 'w') as f:
@@ -295,29 +280,15 @@ def run_portfolio_generation(
     return portfolio
 
 
-def run_backtest(
-    fundamental_df: pd.DataFrame,
-    technical_df: pd.DataFrame,
-    daily_prices: pd.DataFrame,
-    spy_daily: pd.DataFrame,
-    output_dir: str = 'output_composite',
-):
-    """Run backtest for all risk buckets."""
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
+def run_backtest_cli(cost_bps: float = 10.0, use_regime: bool = False):
+    """Delegate --backtest to run_backtest.py's CLI entry point."""
+    import subprocess
 
-    # Compute stock risk scores
-    print("\n" + "=" * 60)
-    print("COMPUTING STOCK RISK SCORES FOR BACKTEST")
-    print("=" * 60)
-    stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
-
-    # For backtest, we'd need historical composite scores and actual returns
-    # This is a placeholder — in production, you'd load historical data
-    print("\n  Backtest requires historical data (multiple quarters of scores + actual returns)")
-    print("  This feature will be fully implemented when historical data pipeline is ready.")
-
-    return {}
+    script_path = Path(__file__).parent / 'run_backtest.py'
+    cmd = [sys.executable, str(script_path), '--cost-bps', str(cost_bps)]
+    if use_regime:
+        cmd.append('--use-regime')
+    return subprocess.run(cmd, check=True)
 
 
 def main():
@@ -333,18 +304,17 @@ def main():
     parser.add_argument('--output', type=str, default='output_composite',
                        help='Output directory')
     parser.add_argument('--backtest', action='store_true',
-                       help='Run backtest for all risk buckets')
+                       help='Run the full out-of-sample backtest via run_backtest.py')
     parser.add_argument('--compare', action='store_true',
                        help='Compare portfolios across profiles')
     parser.add_argument('--risk-model', type=str,
                        default='risk prediction/risk_tolerance_model.pkl',
                        help='Path to trained risk prediction model')
-    parser.add_argument('--enhanced', action='store_true', default=True,
-                       help='Use enhanced portfolio builder (default: True)')
-    parser.add_argument('--no-enhanced', action='store_true',
-                       help='Use original portfolio builder')
 
     args = parser.parse_args()
+    if args.backtest:
+        run_backtest_cli()
+        return
 
     script_dir = Path(__file__).parent
     output_dir = script_dir / args.output
@@ -357,16 +327,13 @@ def main():
     print("LOADING DATA")
     print("=" * 60)
 
+    
     # Load daily prices
-    daily_prices_path = script_dir / 'daily_prices_all.csv'
-    if daily_prices_path.exists():
-        daily_prices = pd.read_csv(daily_prices_path, parse_dates=['date'])
-        spy_daily = daily_prices[daily_prices['ticker'] == 'SPY'].copy()
-        daily_prices = daily_prices[daily_prices['ticker'] != 'SPY']
-        print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
-    else:
+    daily_prices, spy_daily = load_daily_prices_panel(script_dir / 'daily_prices_all.csv')
+    if daily_prices.empty:
         print("  ERROR: daily_prices_all.csv not found. Run technical model fetch first.")
         return
+    print(f"  Daily prices: {len(daily_prices)} rows, {daily_prices['ticker'].nunique()} tickers")
 
     # Load preprocessed fundamental data (has targets and sector info)
     fund_preprocessed_path = script_dir / 'output' / 'preprocessed_data.csv'
@@ -393,12 +360,13 @@ def main():
         technical_df = pd.DataFrame()
         print("  Technical features: not found")
 
+    risk_model_path = script_dir / args.risk_model
+
     # Determine investor risk score
     if args.risk_score is not None:
         investor_risk_score = args.risk_score
         print(f"\n  Using custom risk score: {investor_risk_score:.1f}")
     else:
-        risk_model_path = script_dir / args.risk_model
         if risk_model_path.exists():
             investor_risk_score = predict_investor_risk(args.profile, str(risk_model_path))
         else:
@@ -406,8 +374,7 @@ def main():
             investor_risk_score = 50.0
             print(f"  Using default risk score: {investor_risk_score:.1f} (Moderate)")
 
-    # Determine use_enhanced flag
-    use_enhanced = not args.no_enhanced
+    
 
     if args.compare:
         # Compare multiple profiles — compute scores once, then build portfolios
@@ -418,6 +385,7 @@ def main():
         tech_scores = load_model_predictions(str(script_dir / 'output_technical'), 'technical')
         composite_df = compute_composite_scores(fund_scores, tech_scores)
         stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
+        bond_scores = load_bond_scores(script_dir)
 
         profiles = ['conservative', 'moderate', 'aggressive']
         for profile_key in profiles:
@@ -430,27 +398,21 @@ def main():
             print(f"PROFILE: {profile_key.upper()} (Risk Score: {rs:.1f})")
             print(f"{'=' * 60}")
 
-            if use_enhanced:
-                portfolio = build_portfolio_enhanced(
-                    composite_df, stock_risk_df, rs, args.capital,
-                    fundamental_df=fundamental_df,
-                    daily_prices=daily_prices,
-                    spy_daily=spy_daily,
-                )
-                print_enhanced_report(portfolio, args.capital)
-            else:
-                portfolio = build_portfolio(composite_df, stock_risk_df, rs, args.capital)
-                print_portfolio_report(portfolio, args.capital)
-
-    elif args.backtest:
-        run_backtest(fundamental_df, technical_df, daily_prices, spy_daily, str(output_dir))
+            portfolio = build_portfolio_enhanced(
+             composite_df, stock_risk_df, rs, args.capital,
+             fundamental_df=fundamental_df,
+             daily_prices=daily_prices,
+             spy_daily=spy_daily,
+             bond_scores=bond_scores,
+         )
+        print_enhanced_report(portfolio, args.capital)
 
     else:
         # Single portfolio generation
         run_portfolio_generation(
             fundamental_df, technical_df, daily_prices, spy_daily,
             investor_risk_score, args.capital, str(output_dir), script_dir,
-            use_enhanced=use_enhanced
+        
         )
 
 

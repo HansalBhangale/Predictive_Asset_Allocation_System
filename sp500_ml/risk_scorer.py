@@ -281,35 +281,82 @@ class RiskScorer:
         self,
         risk_df: pd.DataFrame,
         df: pd.DataFrame,
-        target_col: str = 'excess_return_1y'
+        target_col: str = 'excess_return_1y',
+        volatility_col: str = 'return_volatility',
     ) -> Dict:
-        risk_df = risk_df.copy()
-        risk_df['risk_quartile'] = pd.qcut(
-            risk_df['risk_score'], 4, labels=['Q1', 'Q2', 'Q3', 'Q4']
-        )
-        risk_df['actual_return'] = df[target_col].values
+        eval_df = pd.DataFrame(index=df.index)
+        raw_target = pd.to_numeric(df[target_col], errors='coerce')
 
-        vol_by_quartile = risk_df.groupby('risk_quartile')['actual_return'].agg(
+        if 'quarter_label' in df.columns:
+            eval_df['target'] = raw_target.groupby(df['quarter_label']).transform(
+                lambda s: s.clip(s.quantile(0.01), s.quantile(0.99)) if s.notna().sum() >= 5 else s
+            )
+        else:
+            q_lo, q_hi = raw_target.quantile(0.01), raw_target.quantile(0.99)
+            eval_df['target'] = raw_target.clip(q_lo, q_hi)
+
+        eval_df['risk_score'] = pd.to_numeric(
+            risk_df.reindex(df.index)['risk_score'], errors='coerce'
+        )
+        has_vol = volatility_col in df.columns
+        if has_vol:
+            eval_df['realized_vol'] = pd.to_numeric(df[volatility_col], errors='coerce')
+
+        eval_df = eval_df.dropna(subset=['risk_score', 'target'])
+        if len(eval_df) < 4:
+            return {
+                'correlation_with_return': None,
+                'correlation_with_volatility': None,
+                'quartile_stats': {},
+                'quartile_monotonic': False,
+                'volatility_quartile_monotonic': False,
+            }
+
+        eval_df['risk_quartile'] = pd.qcut(
+            eval_df['risk_score'].rank(method='first'),
+            4,
+            labels=['Q1', 'Q2', 'Q3', 'Q4'],
+        )
+
+        return_by_q = eval_df.groupby('risk_quartile', observed=False)['target'].agg(
             ['mean', 'std', 'count']
         )
-        correlation = risk_df['risk_score'].corr(df[target_col])
+        correlation = float(eval_df['risk_score'].corr(eval_df['target']))
+        quartile_stds = [float(return_by_q.loc[q, 'std']) for q in ['Q1', 'Q2', 'Q3', 'Q4']]
+        return_monotonic = bool(all(quartile_stds[i] <= quartile_stds[i + 1] for i in range(3)))
 
-        quartile_stds = [vol_by_quartile.loc[q, 'std'] for q in ['Q1', 'Q2', 'Q3', 'Q4']]
-        monotonic = all(quartile_stds[i] <= quartile_stds[i+1] for i in range(3))
+        vol_corr = None
+        vol_monotonic = None
+        vol_by_q = None
+        if has_vol and eval_df['realized_vol'].notna().sum() >= 4:
+            vol_corr = float(eval_df['risk_score'].corr(eval_df['realized_vol']))
+            vol_by_q = eval_df.groupby('risk_quartile', observed=False)['realized_vol'].agg(
+                ['mean', 'std', 'count']
+            )
+            vol_means = [float(vol_by_q.loc[q, 'mean']) for q in ['Q1', 'Q2', 'Q3', 'Q4']]
+            vol_monotonic = bool(all(vol_means[i] <= vol_means[i + 1] for i in range(3)))
 
         metrics = {
             'correlation_with_return': correlation,
-            'quartile_stats': vol_by_quartile.to_dict(),
-            'quartile_monotonic': monotonic,
+            'correlation_with_volatility': vol_corr,
+            'quartile_stats': return_by_q.to_dict(),
+            'quartile_monotonic': return_monotonic,
+            'volatility_quartile_monotonic': vol_monotonic,
         }
 
-        print("\nRisk Score Validation:")
-        print(f"  Correlation with return: {correlation:.4f}")
-        print(f"  Score range: {risk_df['risk_score'].min():.1f} – {risk_df['risk_score'].max():.1f}")
-        print(f"  Score std: {risk_df['risk_score'].std():.2f}")
-        print(f"  Quartile monotonic (risk increases with vol): {monotonic}")
-        print("\n  Return by Risk Quartile:")
-        print(vol_by_quartile.to_string())
+        print("\nRisk Score Validation (empirical):")
+        print(f"  Correlation with winsorized return: {correlation:+.4f}")
+        if vol_corr is not None:
+            print(f"  Correlation with realized volatility: {vol_corr:+.4f}")
+        print(f"  Score range: {eval_df['risk_score'].min():.1f} – {eval_df['risk_score'].max():.1f}")
+        print(f"  Return quartile std monotonic (Q1..Q4): {return_monotonic}")
+        if vol_monotonic is not None:
+            print(f"  Realized vol quartile mean monotonic (Q1..Q4): {vol_monotonic}")
+        print("\n  Winsorized Return Stats by Risk Quartile:")
+        print(return_by_q.to_string())
+        if vol_by_q is not None:
+            print("\n  Realized Volatility by Risk Quartile:")
+            print(vol_by_q.to_string())
 
         return metrics
 

@@ -21,25 +21,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
-# =============================================================================
-# STUB CLASSES — required before any gui.core import that unpickles the risk
-# model, even though this page does not load the model itself.
-# =============================================================================
-
-
-class PCABasedRiskScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
-
-
-class EmpiricalCorrelationScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
-
 
 # =============================================================================
 # STANDARD IMPORTS

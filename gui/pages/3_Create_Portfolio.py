@@ -15,30 +15,14 @@ Mirrors the core flow of app.py with three additions:
 import os
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+import numpy as np
 from composite.regime import detect_market_regime
 from composite.explain import explain_portfolio_stocks
 from gui.core.data_loader import load_fundamental_model, load_technical_model
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
-# =============================================================================
-# STUB CLASSES — must be defined *before* pickling/unpickling the risk model
-# so that pickle can locate the class definitions during load.
-# =============================================================================
 
-
-class PCABasedRiskScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
-
-
-class EmpiricalCorrelationScorer:
-    """Stub that satisfies pickle's class-lookup for the risk model."""
-
-    def __init__(self, df=None):
-        self.df = df
 
 
 # =============================================================================
@@ -222,14 +206,11 @@ def _generate_portfolio(user_inputs) -> None:
         }
     st.session_state.regime_info = regime_info
 
-    # ── Step 4 · Build portfolio with regime-adjusted exposure ───────────
-    eq_exp = regime_info["equity_exposure"]
-    equity_capital = user_inputs["capital"] * eq_exp
-    cash_capital = user_inputs["capital"] - equity_capital
 
+    # ── Step 4 · Build portfolio with regime-adjusted exposure ───────────
     portfolio = build_investor_portfolio(
         risk_score=risk_score,
-        capital=equity_capital,
+        capital=user_inputs["capital"],
         use_enhanced=True,
         use_sentiment=True,
         fund_weight=regime_info["fund_weight"],
@@ -371,32 +352,41 @@ def _render_performance_section(backtest, portfolio, capital) -> None:
         st.markdown("<br>", unsafe_allow_html=True)
         render_metrics_comparison(backtest)
         
-        # ── Monte Carlo Projections ───────────────────────────────────────
+        # ── Illustrative Scenario Ranges (Monte Carlo) ────────────────────
         st.markdown("<br>", unsafe_allow_html=True)
-        
-        annual_return = backtest.get('annual_return', 0.10)
-        annual_vol = backtest.get('annual_volatility', 0.20)
-        spy_return = backtest.get('spy_annual_return', 0.10)
-        spy_vol = backtest.get('annual_volatility', 0.20) * 1.2
-        
-        # Get backtest returns for correlation calculation
-        port_cumulative = backtest.get('cumulative_portfolio')
-        spy_cumulative = backtest.get('cumulative_spy')
-        
-        portfolio_returns = None
-        spy_returns_arr = None
-        
-        if port_cumulative is not None and spy_cumulative is not None:
-            # Calculate returns from cumulative data
-            port_returns = port_cumulative.pct_change().dropna().values
-            spy_returns_arr = spy_cumulative.pct_change().dropna().values
-        
-        # Calculate backtest months from data
-        n_periods = backtest.get('n_periods', 252)
-        n_months = min(n_periods // 21, 120)  # Convert trading days to months, cap at 120
-        
-        # Show Monte Carlo section only if enabled via environment variable
-        if os.environ.get('SHOW_MONTE_CARLO', 'false').lower() == 'true':
+
+        n_periods = backtest.get("n_periods", 0)
+        render_section_header("SCENARIO RANGES (ILLUSTRATIVE MONTE CARLO)")
+
+        if n_periods < 252:
+            st.info(
+                f"Scenario projections require at least 1 full year (252 trading days) "
+                f"of matured backtest history (current window: {n_periods} days)."
+            )
+        else:
+            annual_return = backtest.get("annual_return", 0.10)
+            annual_vol = backtest.get("annual_volatility", 0.20)
+            spy_return = backtest.get("spy_annual_return", 0.10)
+
+            port_cumulative = backtest.get("cumulative_portfolio")
+            spy_cumulative = backtest.get("cumulative_spy")
+
+            portfolio_returns = None
+            spy_returns_arr = None
+            if port_cumulative is not None and spy_cumulative is not None:
+                portfolio_returns = port_cumulative.pct_change().dropna().values
+                spy_returns_arr = spy_cumulative.pct_change().dropna().values
+
+            spy_vol = backtest.get("spy_annual_volatility")
+            if spy_vol is None:
+                spy_vol = (
+                    float(np.std(spy_returns_arr) * np.sqrt(252))
+                    if spy_returns_arr is not None and len(spy_returns_arr) >= 30
+                    else 0.15
+                )
+
+            n_months = min(max(n_periods // 21, 1), 120)
+
             mc_result = run_monte_carlo(
                 initial_capital=capital,
                 annual_return=annual_return,
@@ -407,22 +397,27 @@ def _render_performance_section(backtest, portfolio, capital) -> None:
                 time_horizons=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
                 n_months=n_months,
                 correlation=0.5,
-                tier='conservative',
+                tier="conservative",
                 portfolio_returns=portfolio_returns,
-                spy_returns=spy_returns_arr
+                spy_returns=spy_returns_arr,
             )
-            
-            render_section_header("FUTURE PROJECTIONS (MONTE CARLO)")
-            
-            backtest_data = None
-            if backtest.get('cumulative_portfolio') is not None:
-                backtest_data = {
-                    'cumulative': backtest['cumulative_portfolio'],
-                }
-            
+
+            t_df = mc_result.get("params", {}).get("t_df", 5.0)
+            cash_w = backtest.get("cash_weight", 0.0)
+            st.caption(
+                f"Illustrative scenario ranges (not predictive probabilities) calibrated from "
+                f"{n_periods} trading days (~{n_months} months) of cash- and cost-adjusted "
+                f"backtest returns (cash sleeve: {cash_w:.1f}%, Student-t df={t_df:.1f})."
+            )
+
+            backtest_data = (
+                {"cumulative": backtest["cumulative_portfolio"]}
+                if backtest.get("cumulative_portfolio") is not None
+                else None
+            )
             render_monte_carlo_chart(mc_result, backtest_data=backtest_data)
-            
-            with st.expander("📉 Stress Scenario Details"):
+
+            with st.expander("📉 Stress Scenario Details (Fixed Historical Shock Templates)"):
                 render_stress_scenario_details(mc_result)
     else:
         st.warning(

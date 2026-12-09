@@ -12,23 +12,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-# =============================================================================
-# STUB CLASSES - Required for unpickling risk tolerance model
-# =============================================================================
-
-
-class PCABasedRiskScorer:
-    """Stub for PCA-based risk scorer."""
-
-    def __init__(self, df=None):
-        self.df = df
-
-
-class EmpiricalCorrelationScorer:
-    """Stub for empirical correlation scorer."""
-
-    def __init__(self, df=None):
-        self.df = df
+from composite.loaders import load_daily_prices_panel, load_risk_model_artifact
 
 
 # =============================================================================
@@ -90,41 +74,16 @@ def get_daily_prices_path() -> Path:
 
 
 @st.cache_resource
+@st.cache_resource
 def load_risk_model() -> Tuple[Optional[object], Optional[list]]:
-    """
-    Load the risk tolerance prediction model.
-
-    Returns
-    -------
-    Tuple[model, feature_names]
-        - model: The trained risk tolerance model
-        - feature_names: List of feature names expected by the model
-    """
-    import sys
-
-    # pickle resolves classes from the module they were defined in at pickle
-    # time.  The risk model was pickled with PCABasedRiskScorer and
-    # EmpiricalCorrelationScorer living in __main__ (a training script).
-    # In Streamlit's multi-page runner sys.modules['__main__'] points to the
-    # Streamlit process itself, not app.py, so pickle cannot find the classes
-    # there.  We inject the stubs directly into __main__ before unpickling so
-    # pickle's attribute lookup succeeds regardless of which page is active.
-    _main = sys.modules.get("__main__")
-    if _main is not None:
-        if not hasattr(_main, "PCABasedRiskScorer"):
-            _main.PCABasedRiskScorer = PCABasedRiskScorer
-        if not hasattr(_main, "EmpiricalCorrelationScorer"):
-            _main.EmpiricalCorrelationScorer = EmpiricalCorrelationScorer
-
+    """Load the risk tolerance prediction model using the shared unpickler."""
     path = get_risk_model_path()
     try:
-        with open(path, "rb") as f:
-            data = pickle.load(f)
+        data = load_risk_model_artifact(path)
         return data.get("model"), data.get("features", [])
     except Exception as e:
         st.error(f"Failed to load risk model: {e}")
         return None, []
-
 
 @st.cache_resource
 def _load_model_preferring_ensemble(
@@ -186,28 +145,15 @@ def load_technical_model() -> Tuple[Optional[object], Optional[list], pd.DataFra
 
 
 @st.cache_data
+@st.cache_data
 def load_daily_prices() -> Tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Load daily prices and separate SPY.
-
-    Returns
-    -------
-    Tuple[stock_prices, spy_prices]
-        - stock_prices: DataFrame with columns [date, ticker, adj_close, ...]
-        - spy_prices: DataFrame with SPY price data
-    """
+    """Load daily prices and separate SPY."""
     path = get_daily_prices_path()
-
     try:
-        df = pd.read_csv(path, parse_dates=["date"])
-        spy = df[df["ticker"] == "SPY"].copy()
-        stocks = df[df["ticker"] != "SPY"].copy()
-
-        return stocks, spy
+        return load_daily_prices_panel(path)
     except Exception as e:
         st.error(f"Failed to load daily prices: {e}")
         return pd.DataFrame(), pd.DataFrame()
-
 
 @st.cache_data
 def load_stock_risk_scores() -> pd.DataFrame:

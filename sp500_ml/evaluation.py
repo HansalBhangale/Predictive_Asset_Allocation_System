@@ -7,6 +7,26 @@ import numpy as np
 from typing import Dict, List, Optional, Tuple
 from scipy import stats
 
+TARGET_WINSOR_QUANTILES = (0.01, 0.99)
+
+
+def winsorize_target_returns(
+    df: pd.DataFrame,
+    target_col: str,
+    group_col: Optional[str] = None,
+    limits: Tuple[float, float] = TARGET_WINSOR_QUANTILES,
+) -> pd.Series:
+    """Clip target returns within each cross-section to limit outlier domination.
+
+    Raw 1-year returns can legitimately reach several hundred percent; a few
+    such rows otherwise drive decile means and quartile stats.
+    """
+    if group_col and group_col in df.columns:
+        return df.groupby(group_col)[target_col].transform(
+            lambda s: s.clip(s.quantile(limits[0]), s.quantile(limits[1]))
+        )
+    return df[target_col].clip(df[target_col].quantile(limits[0]), df[target_col].quantile(limits[1]))
+
 
 def evaluate_model(
     y_true: np.ndarray,
@@ -87,19 +107,20 @@ def evaluate_cross_sectional(
 ) -> Dict[str, float]:
     """Compute true cross-sectional Spearman IC, ICIR, and top-bottom decile spread."""
     clean = df.dropna(subset=[pred_col, target_col, date_col]).copy()
+    clean['_target_w'] = winsorize_target_returns(clean, target_col, date_col)
     q_ics, q_top, q_bot = [], [], []
 
     for _, g in clean.groupby(date_col):
         if len(g) < 20:
             continue
-        ic, _ = stats.spearmanr(g[pred_col], g[target_col])
+        ic, _ = stats.spearmanr(g[pred_col], g['_target_w'])
         if np.isnan(ic):
             continue
         q_ics.append(ic)
 
         ranks = g[pred_col].rank(pct=True)
-        q_top.append(g.loc[ranks >= 0.9, target_col].mean())
-        q_bot.append(g.loc[ranks <= 0.1, target_col].mean())
+        q_top.append(g.loc[ranks >= 0.9, '_target_w'].mean())
+        q_bot.append(g.loc[ranks <= 0.1, '_target_w'].mean())
 
     if not q_ics:
         return {'error': 'Insufficient quarterly cross-sections'}
@@ -158,18 +179,20 @@ def evaluate_top_bottom_decile(
     """
     df = df.copy()
     df = df.dropna(subset=[pred_col, target_col])
+    group_col = 'quarter_label' if 'quarter_label' in df.columns else None
+    df['_target_w'] = winsorize_target_returns(df, target_col, group_col)
 
     # Rank by prediction
     df['pred_rank'] = df[pred_col].rank(pct=True)
 
     # Top decile
     top_decile = df[df['pred_rank'] >= 0.9]
-    top_return = top_decile[target_col].mean()
+    top_return = top_decile['_target_w'].mean()
     top_hit_rate = (top_decile[target_col] > 0).mean()
 
     # Bottom decile
     bottom_decile = df[df['pred_rank'] <= 0.1]
-    bottom_return = bottom_decile[target_col].mean()
+    bottom_return = bottom_decile['_target_w'].mean()
     bottom_hit_rate = (bottom_decile[target_col] < 0).mean()
 
     # Long-short spread
@@ -236,7 +259,11 @@ def evaluate_risk_scores(
     if volatility_col and volatility_col in df.columns:
         base_cols.append(volatility_col)
 
-    base = df[base_cols].reset_index(drop=True)
+    base = df[base_cols].copy()
+    base[target_col] = winsorize_target_returns(
+        df, target_col, 'quarter_label' if 'quarter_label' in df.columns else None
+    )
+    base = base.reset_index(drop=True)
     merged = pd.concat([risk_df.reset_index(drop=True), base], axis=1)
     merged = merged.dropna(subset=['risk_score', target_col])
 
@@ -310,6 +337,9 @@ def backtest_portfolio(
     """
     df = df.copy()
     df = df.dropna(subset=[pred_col, target_col])
+    df[target_col] = winsorize_target_returns(
+        df, target_col, 'quarter_label' if 'quarter_label' in df.columns else None
+    )
 
     if 'quarter' not in df.columns and 'year' not in df.columns:
         by_quarter = False

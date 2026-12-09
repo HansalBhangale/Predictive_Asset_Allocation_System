@@ -260,22 +260,96 @@ def calculate_bucket_weights(risk_score: float) -> Dict:
         return {'buckets': [5], 'bucket_weights': [1.0]}
 
 
-INVESTOR_PARAMS_ENHANCED = {
-    (0, 20):   {'category': 'Ultra Conservative', 'base_equity': 0.95, 'cash_reserve': 0.05},
-    (21, 35):  {'category': 'Conservative', 'base_equity': 0.97, 'cash_reserve': 0.03},
-    (36, 50):  {'category': 'Moderate', 'base_equity': 0.98, 'cash_reserve': 0.02},
-    (51, 70):  {'category': 'Growth', 'base_equity': 0.99, 'cash_reserve': 0.01},
-    (71, 85):  {'category': 'Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01},
-    (86, 100): {'category': 'Ultra Aggressive', 'base_equity': 0.99, 'cash_reserve': 0.01},
-}
+# Single source of truth for Equity / Bond / Cash glide path across CLI, GUI, and backtests
+GLIDE_PATH_TABLE = [
+    # (max_risk_score, category, equity_pct, bond_pct, cash_pct, bond_buckets)
+    (20,  'Ultra Conservative', 0.25, 0.70, 0.05, ['SHY', 'VGSH', 'SCHO', 'VCSH', 'IGSB']),
+    (35,  'Conservative',       0.45, 0.50, 0.05, ['SHY', 'IEF', 'VCIT', 'IGIB', 'AGG']),
+    (50,  'Moderate',           0.65, 0.30, 0.05, ['IEF', 'AGG', 'LQD', 'VCIT', 'BOND']),
+    (70,  'Growth',             0.80, 0.17, 0.03, ['AGG', 'LQD', 'HYG', 'JNK', 'BOND']),
+    (85,  'Aggressive',         0.90, 0.08, 0.02, ['LQD', 'HYG', 'JNK', 'EMB', 'TLT']),
+    (100, 'Ultra Aggressive',   0.95, 0.03, 0.02, ['HYG', 'JNK', 'EMB', 'TLT', 'LTPZ']),
+]
 
 
 def get_enhanced_params(risk_score: float) -> Dict:
-    """Get enhanced portfolio parameters."""
-    for (low, high), params in INVESTOR_PARAMS_ENHANCED.items():
-        if low <= risk_score <= high:
-            return params.copy()
-    return INVESTOR_PARAMS_ENHANCED[(36, 50)].copy()
+    """Return unified glide-path parameters for a 0-100 investor risk score."""
+    for max_score, category, eq_pct, bond_pct, cash_pct, bond_buckets in GLIDE_PATH_TABLE:
+        if risk_score <= max_score:
+            return {
+                'category': category,
+                'base_equity': eq_pct,
+                'bond_allocation': bond_pct,
+                'cash_reserve': cash_pct,
+                'bond_buckets': list(bond_buckets),
+            }
+    _, category, eq_pct, bond_pct, cash_pct, bond_buckets = GLIDE_PATH_TABLE[-1]
+    return {
+        'category': category,
+        'base_equity': eq_pct,
+        'bond_allocation': bond_pct,
+        'cash_reserve': cash_pct,
+        'bond_buckets': list(bond_buckets),
+    }
+
+
+def load_bond_scores(base_path: Optional[Path] = None) -> pd.Series:
+    """Load bond ETF scores from output_bond_ml/bond_scores.csv."""
+    root = Path(base_path) if base_path is not None else Path(__file__).resolve().parent.parent
+    bond_scores_path = root / 'output_bond_ml' / 'bond_scores.csv'
+    if not bond_scores_path.exists():
+        return pd.Series(dtype=float)
+    try:
+        bond_df = pd.read_csv(bond_scores_path)
+        if 'ticker' in bond_df.columns and 'bond_score' in bond_df.columns:
+            return bond_df.set_index('ticker')['bond_score'].dropna()
+    except Exception:
+        pass
+    return pd.Series(dtype=float)
+
+
+def _allocate_bond_sleeve(
+    bond_scores: Optional[pd.Series],
+    allowed_bond_etfs: List[str],
+    bond_pct: float,
+    capital: float,
+) -> List[Dict]:
+    """Allocate the fixed-income sleeve across allowed bond ETFs."""
+    if bond_scores is None or bond_scores.empty or bond_pct <= 0:
+        return []
+
+    eligible = bond_scores[bond_scores.index.isin(allowed_bond_etfs)]
+    if eligible.empty:
+        eligible = bond_scores.sort_values(ascending=False).head(5)
+
+    bond_pct_val = bond_pct * 100.0
+    if bond_pct_val >= 30:
+        n_bonds = 5
+    elif bond_pct_val >= 15:
+        n_bonds = 4
+    elif bond_pct_val >= 5:
+        n_bonds = 3
+    else:
+        n_bonds = 2 if bond_pct_val > 2 else 1
+
+    eligible = eligible.sort_values(ascending=False).head(n_bonds)
+    if eligible.empty:
+        return []
+
+    raw = np.power(np.maximum(eligible.values.astype(float), 1e-4), 1.5)
+    weights = raw / raw.sum()
+
+    return [
+        {
+            'ticker': str(ticker),
+            'type': 'Bond',
+            'sector': 'Fixed Income',
+            'score': round(float(score), 2),
+            'weight_pct': round(float(w * bond_pct * 100.0), 2),
+            'capital_allocated': round(float(w * bond_pct * capital), 2),
+        }
+        for (ticker, score), w in zip(eligible.items(), weights)
+    ]
 
 
 def _optimize_weights_enhanced(
@@ -285,6 +359,7 @@ def _optimize_weights_enhanced(
     risk_free_rate: float = 0.04,
     sector_map: Dict[str, str] = None,
     max_sector_weight: float = MAX_SECTOR_WEIGHT,
+    as_of_date: Optional[str] = None,
 ) -> Optional[np.ndarray]:
     """Optimize weights with Hierarchical Risk Parity (HRP).
 
@@ -314,7 +389,7 @@ def _optimize_weights_enhanced(
         tickers = portfolio_stocks['ticker'].tolist()
         final_scores = portfolio_stocks['final_score'].values
 
-        prices = _fetch_historical_prices(tickers)
+        prices = _fetch_historical_prices(tickers,as_of_date=as_of_date)
 
         if prices.empty or len(prices) < 60:
             return None
@@ -347,8 +422,7 @@ def _optimize_weights_enhanced(
             return None
         tilted = tilted / tilted.sum()
 
-        # Apply min/max-per-stock caps by clipping then renormalising.
-        tilted = np.clip(tilted, 0.0, max_weight)
+        # Drop dust below min_weight first
         below_min = (tilted > 0) & (tilted < min_weight)
         tilted[below_min] = 0.0
         if tilted.sum() <= 0:
@@ -364,11 +438,36 @@ def _optimize_weights_enhanced(
             return None
         weight_array = weight_array / weight_array.sum()
 
-        # Sector caps on top.
-        if sector_map:
-            weight_array = _apply_sector_constraints(
-                weight_array, tickers, sector_map, max_sector_weight
-            )
+        # Jointly enforce sector cap and per-stock cap via alternating projection
+        for _ in range(10):
+            if sector_map:
+                weight_array = _apply_sector_constraints(
+                    weight_array, tickers, sector_map, max_sector_weight
+                )
+
+            # Iterative water-filling for per-stock max_weight
+            for _ in range(20):
+                excess = np.maximum(weight_array - max_weight, 0.0)
+                if excess.sum() < 1e-10:
+                    break
+                weight_array = np.minimum(weight_array, max_weight)
+                under_cap = (weight_array > 0) & (weight_array < max_weight)
+                if under_cap.sum() == 0:
+                    break
+                weight_array[under_cap] += excess.sum() * (
+                    weight_array[under_cap] / weight_array[under_cap].sum()
+                )
+            weight_array = weight_array / weight_array.sum()
+
+            if not sector_map:
+                break
+
+            sector_totals = {}
+            for w, t in zip(weight_array, tickers):
+                s = sector_map.get(t, 'Unknown')
+                sector_totals[s] = sector_totals.get(s, 0.0) + w
+            if max(sector_totals.values(), default=0.0) <= max_sector_weight + 1e-6:
+                break
 
         # Diagnostic: estimate ex-ante vol from the sample cov for logging only.
         try:
@@ -489,6 +588,9 @@ def build_portfolio_enhanced(
     top_n: int = 25,
     max_stocks: int = MIN_HOLDINGS,
     use_optimization: bool = True,
+    as_of_date: Optional[str] = None,
+    bond_scores: Optional[pd.Series] = None,
+    equity_exposure: float = 1.0,
 ) -> Dict:
     """
     Build an enhanced portfolio using composite rankings and PyPortfolioOpt.
@@ -574,6 +676,7 @@ def build_portfolio_enhanced(
             risk_free_rate=0.04,
             sector_map=sector_map,
             max_sector_weight=MAX_SECTOR_WEIGHT,
+            as_of_date=as_of_date,
         )
     else:
         weights = None
@@ -596,19 +699,32 @@ def build_portfolio_enhanced(
     weights = weights[mask]
 
     equity_allocation = params['base_equity']
+    bond_allocation = params['bond_allocation']
     cash_allocation = params['cash_reserve']
 
-    eq_amt = capital * equity_allocation
-    cash_amt = capital * cash_allocation
+    # Apply macro regime equity tilt (trimmed equity moves to cash)
+    if equity_exposure < 1.0:
+        trimmed = equity_allocation * (1.0 - equity_exposure)
+        equity_allocation = equity_allocation * equity_exposure
+        cash_allocation = cash_allocation + trimmed
 
-    allocations = []
+    bond_allocations = _allocate_bond_sleeve(
+        bond_scores, params['bond_buckets'], bond_allocation, capital
+    )
+    if not bond_allocations:
+        # If no bond scores are supplied (e.g. equity-only backtest), keep total = 100%
+        cash_allocation += bond_allocation
+        bond_allocation = 0.0
+
+    stock_allocations = []
     portfolio_sectors = {}
     for i, (_, row) in enumerate(portfolio_stocks.iterrows()):
         sector = row.get('sector', 'Unknown')
         sw = weights[i] * equity_allocation
         sa = capital * sw
-        allocations.append({
+        stock_allocations.append({
             'ticker': row['ticker'],
+            'type': 'Equity',
             'sector': sector,
             'composite_score': round(float(row['composite_score']), 4),
             'momentum_score': round(float(row['momentum_score']), 4),
@@ -622,16 +738,25 @@ def build_portfolio_enhanced(
         })
         portfolio_sectors[sector] = portfolio_sectors.get(sector, 0.0) + sw * 100
 
-    allocations.sort(key=lambda x: x['weight_pct'], reverse=True)
+    all_allocations = stock_allocations + bond_allocations
+    all_allocations.sort(key=lambda x: x['weight_pct'], reverse=True)
+
+    eq_amt = sum(a['capital_allocated'] for a in stock_allocations)
+    bond_amt = sum(a['capital_allocated'] for a in bond_allocations)
+    cash_amt = max(0.0, capital - eq_amt - bond_amt)
 
     return {
         'investor_risk_score': investor_risk_score,
         'category': params['category'],
         'equity_weight': round(equity_allocation * 100, 2),
         'equity_amount': round(eq_amt, 2),
+        'bond_weight': round(bond_allocation * 100, 2),
+        'bond_amount': round(bond_amt, 2),
         'cash_weight': round(cash_allocation * 100, 2),
         'cash_amount': round(cash_amt, 2),
-        'n_holdings': len(allocations),
+        'n_holdings': len(all_allocations),
+        'n_stocks': len(stock_allocations),
+        'n_bonds': len(bond_allocations),
         'n_sectors': len(portfolio_sectors),
         'sector_allocation': {s: round(w, 2) for s, w in portfolio_sectors.items()},
         'buckets': allowed_buckets,
@@ -642,7 +767,7 @@ def build_portfolio_enhanced(
         'composite_weight': 1.0,
         'momentum_weight': 0.0,
         'quality_weight': 0.0,
-        'allocations': allocations,
+        'allocations': all_allocations,
     }
 
 
@@ -664,7 +789,8 @@ def print_enhanced_report(portfolio: Dict, capital: float = 100_000):
 
     print(f"\n  Capital: ${capital:,.0f}")
     print(f"  Equity: {portfolio['equity_weight']:.1f}% (${portfolio['equity_amount']:,.0f})")
-    print(f"  Cash: {portfolio['cash_weight']:.1f}% (${portfolio['cash_amount']:,.0f})")
+    print(f"  Bonds:  {portfolio.get('bond_weight', 0.0):.1f}% (${portfolio.get('bond_amount', 0.0):,.0f})")
+    print(f"  Cash:   {portfolio['cash_weight']:.1f}% (${portfolio['cash_amount']:,.0f})")
     print(f"  Holdings: {portfolio['n_holdings']} | Sectors: {portfolio.get('n_sectors', 'N/A')}")
     print(f"  Max Weight/Stock: {portfolio['max_weight_per_stock']:.0f}% | Max Sector: {portfolio.get('max_sector_weight', 25):.0f}%")
 
@@ -674,10 +800,14 @@ def print_enhanced_report(portfolio: Dict, capital: float = 100_000):
             print(f"    {sector}: {weight:.1f}%")
 
     if portfolio['allocations']:
-        print(f"\n  {'#':>2} {'Ticker':<8} {'Sector':<35} {'Final':>6} {'Risk':>6} {'Bkt':>4} {'Wt%':>6}")
+        print(f"\n  {'#':>2} {'Type':<6} {'Ticker':<8} {'Sector':<32} {'Score':>6} {'Risk':>6} {'Bkt':>4} {'Wt%':>6}")
         print("  " + "-" * 95)
         for i, a in enumerate(portfolio['allocations'], 1):
-            sector = a.get('sector', 'Unknown')[:33]
-            print(f"  {i:>2} {a['ticker']:<8} {sector:<35} {a['final_score']:>6.3f} {a['stock_risk_score']:>6.1f} {a['risk_bucket']:>4} {a['weight_pct']:>5.1f}%")
+            asset_type = a.get('type', 'Equity')[:6]
+            sector = a.get('sector', 'Unknown')[:30]
+            score = a.get('final_score', a.get('score', 0.0))
+            risk_str = f"{a['stock_risk_score']:>6.1f}" if 'stock_risk_score' in a else f"{'—':>6}"
+            bkt_str = f"{a['risk_bucket']:>4}" if 'risk_bucket' in a else f"{'—':>4}"
+            print(f"  {i:>2} {asset_type:<6} {a['ticker']:<8} {sector:<32} {score:>6.3f} {risk_str} {bkt_str} {a['weight_pct']:>5.1f}%")
 
     print("\n" + "=" * 95)

@@ -14,19 +14,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-#  STUB CLASSES
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-class PCABasedRiskScorer:
-    def __init__(self, df=None):
-        self.df = df
-
-
-class EmpiricalCorrelationScorer:
-    def __init__(self, df=None):
-        self.df = df
 
 
 # ── Standard imports ─────────────────────────────────────────────────────────
