@@ -16,6 +16,8 @@ from pathlib import Path
 from composite.regime import detect_market_regime
 import warnings
 import argparse
+import warnings
+
 
 warnings.filterwarnings('ignore')
 
@@ -328,18 +330,38 @@ def compute_factor_attribution(q_returns, quarters, daily_prices, spy_daily):
         'betas': betas,
     }
 
-def select_latest_fundamentals(fundamental_df, as_of):
-    """
-    Return (history, latest) using only fundamentals publicly filed by `as_of`.
 
-    SEC filing date (available_date) is the point-in-time availability, not the
-    fiscal quarter_end; filtering on quarter_end leaks future filings.
-    """
-    date_col = 'available_date' if 'available_date' in fundamental_df.columns else 'quarter_end'
-    history = fundamental_df[fundamental_df[date_col] <= as_of]
-    latest = history.sort_values(date_col).groupby('ticker').last().reset_index()
-    return history, latest
 
+def select_latest_fundamentals(
+    df: pd.DataFrame,
+    as_of_date,
+    allow_quarter_end_fallback: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if 'available_date' in df.columns:
+        date_col = 'available_date'
+    elif allow_quarter_end_fallback and 'quarter_end' in df.columns:
+        warnings.warn(
+            "select_latest_fundamentals: 'available_date' missing; falling back to "
+            "'quarter_end' (risk of look-ahead bias).",
+            UserWarning,
+            stacklevel=2,
+        )
+        date_col = 'quarter_end'
+    else:
+        raise ValueError(
+            "Point-in-time selection requires 'available_date' column. "
+            "Pass allow_quarter_end_fallback=True only for legacy non-PIT data."
+        )
+
+    as_of_ts = pd.Timestamp(as_of_date)
+    hist_fund = df[pd.to_datetime(df[date_col]) <= as_of_ts].copy()
+    latest_fund = (
+        hist_fund.sort_values([date_col, 'quarter_end'])
+        .groupby('ticker')
+        .last()
+        .reset_index()
+    )
+    return hist_fund, latest_fund
 
 def run_backtest(
     daily_prices,

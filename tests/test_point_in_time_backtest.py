@@ -2,7 +2,7 @@
 """Regression test: backtest fundamentals must be filed by the rebalance date."""
 
 import pandas as pd
-
+import pytest
 from run_backtest import select_latest_fundamentals
 
 
@@ -23,8 +23,16 @@ def test_select_latest_fundamentals_pit():
     assert latest.loc['BBB', 'revenue'] == 3.0, latest.loc['BBB', 'revenue']
     assert len(history) == 2, len(history)
 
-    # Datasets without available_date keep the old quarter_end behaviour.
-    _, latest_legacy = select_latest_fundamentals(df.drop(columns='available_date'), as_of)
+    # Default: missing available_date must raise ValueError (no silent look-ahead).
+    legacy_df = df.drop(columns='available_date')
+    with pytest.raises(ValueError, match="available_date"):
+        select_latest_fundamentals(legacy_df, as_of)
+
+    # Explicit opt-in: warns and falls back to quarter_end.
+    with pytest.warns(UserWarning, match="quarter_end"):
+        _, latest_legacy = select_latest_fundamentals(
+            legacy_df, as_of, allow_quarter_end_fallback=True
+        )
     assert latest_legacy.set_index('ticker').loc['AAA', 'revenue'] == 2.0
 
     print('point-in-time fundamental selection OK')

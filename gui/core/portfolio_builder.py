@@ -52,71 +52,6 @@ def load_model_predictions() -> Tuple[Dict[str, float], Dict[str, float]]:
 
 
 
-    """Load bond scores from the bond scores CSV file."""
-    import os
-    base_path = get_base_path()
-    bond_scores_path = base_path / 'output_bond_ml' / 'bond_scores.csv'
-    
-    if not os.path.exists(bond_scores_path):
-        return pd.Series(dtype=float)
-    
-    try:
-        bond_df = pd.read_csv(bond_scores_path)
-        if 'ticker' in bond_df.columns and 'bond_score' in bond_df.columns:
-            return bond_df.set_index('ticker')['bond_score']
-        return pd.Series(dtype=float)
-    except Exception:
-        return pd.Series(dtype=float)
-
-
-
-    """Get allowed bond ETFs based on investor risk score."""
-    if risk_score <= 20:
-        return ['SHY', 'VGSH', 'SCHO', 'VCSH', 'IGSB']
-    elif risk_score <= 35:
-        return ['SHY', 'IEF', 'VCIT', 'IGIB', 'AGG']
-    elif risk_score <= 50:
-        return ['IEF', 'AGG', 'LQD', 'VCIT', 'BOND']
-    elif risk_score <= 70:
-        return ['AGG', 'LQD', 'HYG', 'JNK', 'BOND']
-    elif risk_score <= 85:
-        return ['LQD', 'HYG', 'JNK', 'EMB', 'TLT']
-    else:
-        return ['HYG', 'JNK', 'EMB', 'TLT', 'LTPZ']
-
-
-
-    """Return (equity_pct, bond_pct, cash_pct) monotonically aligned to risk score."""
-    if risk_score <= 20:
-        return (0.25, 0.70, 0.05)  # Ultra Conservative
-    elif risk_score <= 35:
-        return (0.45, 0.50, 0.05)  # Conservative
-    elif risk_score <= 50:
-        return (0.65, 0.30, 0.05)  # Moderate
-    elif risk_score <= 70:
-        return (0.80, 0.17, 0.03)  # Growth
-    elif risk_score <= 85:
-        return (0.90, 0.08, 0.02)  # Aggressive
-    else:
-        return (0.95, 0.03, 0.02)  # Ultra Aggressive
-
-
-
-    """Get risk category name from score."""
-    if risk_score <= 20:
-        return 'Ultra Conservative'
-    elif risk_score <= 35:
-        return 'Conservative'
-    elif risk_score <= 50:
-        return 'Moderate'
-    elif risk_score <= 70:
-        return 'Growth'
-    elif risk_score <= 85:
-        return 'Aggressive'
-    else:
-        return 'Ultra Aggressive'
-
-
 def load_sentiment_scores(tickers: list = None) -> dict:
     """
     Load sentiment scores for stocks.
@@ -212,12 +147,22 @@ def build_investor_portfolio(
     
     # Step 2: Compute composite scores
     with st.spinner("Computing composite scores..."):
+        if use_sentiment and sentiment_scores:
+            sent_w = 0.10
+            eff_fund_w = fund_weight * (1.0 - sent_w)
+            eff_tech_w = tech_weight * (1.0 - sent_w)
+        else:
+            sent_w = 0.0
+            eff_fund_w = fund_weight
+            eff_tech_w = tech_weight
+
         composite_df = compute_composite_scores(
             fund_scores,
             tech_scores,
             sentiment_scores=sentiment_scores if sentiment_scores else None,
-            fund_weight=fund_weight,
-            tech_weight=tech_weight,
+            fund_weight=eff_fund_w,
+            tech_weight=eff_tech_w,
+            sentiment_weight=sent_w,
         )
     
     if composite_df is None or composite_df.empty:
@@ -279,40 +224,6 @@ def build_investor_portfolio(
 
     return portfolio
     
-    # Step 9: Add sentiment scores to allocations (for portfolio holdings only)
-    stock_tickers = [a['ticker'] for a in all_allocations if a.get('type') == 'Equity']
-    bond_tickers = [a['ticker'] for a in all_allocations if a.get('type') == 'Bond']
-    sentiments = fetch_portfolio_sentiments(stock_tickers, bond_tickers)
-    
-    for alloc in all_allocations:
-        s_val = sentiments.get(alloc['ticker'], 50.0)
-        alloc['sentiment_score'] = 50.0 if pd.isna(s_val) else float(s_val)
-    
-    # Recalculate amounts based on actual allocations
-    total_equity = sum(a['capital_allocated'] for a in stock_allocations)
-    total_bond = sum(a['capital_allocated'] for a in bond_allocations)
-    total_cash = capital - total_equity - total_bond
-    
-    return {
-        'investor_risk_score': risk_score,
-        'category': get_category_name(risk_score),
-        'equity_weight': round(equity_pct * 100, 2),
-        'equity_amount': round(total_equity, 2),
-        'bond_weight': round(bond_pct * 100, 2),
-        'bond_amount': round(total_bond, 2),
-        'cash_weight': round(cash_pct * 100, 2),
-        'cash_amount': round(total_cash, 2),
-        'n_holdings': len(all_allocations),
-        'n_stocks': len(stock_allocations),
-        'n_bonds': len(bond_allocations),
-        'allocations': all_allocations,
-        'n_sectors': stock_portfolio.get('n_sectors', 0),
-        'sector_allocation': stock_portfolio.get('sector_allocation', {}),
-        'max_sector_weight': stock_portfolio.get('max_sector_weight', 25),
-        'buckets': stock_portfolio.get('buckets', []),
-        'bucket_weights': stock_portfolio.get('bucket_weights', []),
-    }
-
 
 def fetch_portfolio_sentiments(
     stock_tickers: List[str],
