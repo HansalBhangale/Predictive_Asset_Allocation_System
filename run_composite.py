@@ -272,19 +272,15 @@ def run_portfolio_generation(
     print("STEP 3: BUILDING RISK-MATCHED PORTFOLIO")
     print("=" * 60)
 
-    if use_enhanced:
-        bond_scores = load_bond_scores(script_dir)
-        portfolio = build_portfolio_enhanced(
-            composite_df, stock_risk_df, investor_risk_score, capital,
-            fundamental_df=fundamental_df,
-            daily_prices=daily_prices,
-            spy_daily=spy_daily,
-            bond_scores=bond_scores,
-        )
-        print_enhanced_report(portfolio, capital)
-    else:
-        portfolio = build_portfolio(composite_df, stock_risk_df, investor_risk_score, capital)
-        print_portfolio_report(portfolio, capital)
+    bond_scores = load_bond_scores(script_dir)
+    portfolio = build_portfolio_enhanced(
+        composite_df, stock_risk_df, investor_risk_score, capital,
+        fundamental_df=fundamental_df,
+        daily_prices=daily_prices,
+        spy_daily=spy_daily,
+        bond_scores=bond_scores,
+    )
+    print_enhanced_report(portfolio, capital)
 
     # Save results
     with open(output_path / 'portfolio.json', 'w') as f:
@@ -329,8 +325,7 @@ def main():
                        help='Path to trained risk prediction model')
     parser.add_argument('--enhanced', action='store_true', default=True,
                        help='Use enhanced portfolio builder (default: True)')
-    parser.add_argument('--no-enhanced', action='store_true',
-                       help='Use original portfolio builder')
+    
 
     args = parser.parse_args()
     if args.backtest:
@@ -395,8 +390,7 @@ def main():
             investor_risk_score = 50.0
             print(f"  Using default risk score: {investor_risk_score:.1f} (Moderate)")
 
-    # Determine use_enhanced flag
-    use_enhanced = not args.no_enhanced
+    
 
     if args.compare:
         # Compare multiple profiles — compute scores once, then build portfolios
@@ -405,8 +399,6 @@ def main():
         print("=" * 60)
         fund_scores = load_model_predictions(str(script_dir / 'output'), 'fundamental')
         tech_scores = load_model_predictions(str(script_dir / 'output_technical'), 'technical')
-        composite_df = compute_composite_scores(fund_scores, tech_scores)
-        stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
         composite_df = compute_composite_scores(fund_scores, tech_scores)
         stock_risk_df = compute_stock_risk_scores(daily_prices, spy_daily, fundamental_df)
         bond_scores = load_bond_scores(script_dir)
@@ -422,25 +414,21 @@ def main():
             print(f"PROFILE: {profile_key.upper()} (Risk Score: {rs:.1f})")
             print(f"{'=' * 60}")
 
-            if use_enhanced:
-                portfolio = build_portfolio_enhanced(
-                    composite_df, stock_risk_df, rs, args.capital,
-                    fundamental_df=fundamental_df,
-                    daily_prices=daily_prices,
-                    spy_daily=spy_daily,
-                    bond_scores=bond_scores,
-                )
-                print_enhanced_report(portfolio, args.capital)
-            else:
-                portfolio = build_portfolio(composite_df, stock_risk_df, rs, args.capital)
-                print_portfolio_report(portfolio, args.capital)
+            portfolio = build_portfolio_enhanced(
+             composite_df, stock_risk_df, rs, args.capital,
+             fundamental_df=fundamental_df,
+             daily_prices=daily_prices,
+             spy_daily=spy_daily,
+             bond_scores=bond_scores,
+         )
+        print_enhanced_report(portfolio, args.capital)
 
     else:
         # Single portfolio generation
         run_portfolio_generation(
             fundamental_df, technical_df, daily_prices, spy_daily,
             investor_risk_score, args.capital, str(output_dir), script_dir,
-            use_enhanced=use_enhanced
+        
         )
 
 
