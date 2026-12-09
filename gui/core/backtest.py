@@ -294,6 +294,11 @@ def calculate_real_backtest(
 
     # SPY cumulative for charting
     spy_cumulative = (1 + spy_returns).cumprod()
+    # SPY cumulative & max drawdown
+    spy_cumulative = (1 + spy_returns).cumprod()
+    spy_running_max = spy_cumulative.cummax()
+    spy_drawdown = (spy_cumulative - spy_running_max) / spy_running_max
+    spy_max_drawdown = spy_drawdown.min()
 
     beat_spy = annual_return > spy_annual_return
     outperformance = annual_return - spy_annual_return
@@ -322,6 +327,8 @@ def calculate_real_backtest(
         'n_stocks': len(available_stock_tickers),
         'n_bonds': len(available_bond_tickers),
         'bonds_included': bonds_included,
+        'spy_annual_volatility': float(spy_annual_vol),
+        'spy_max_drawdown': float(spy_max_drawdown),
     }
 
 
@@ -346,6 +353,8 @@ def _empty_backtest_result(start_date: str) -> Dict:
         'n_stocks': 0,
         'n_bonds': 0,
         'bonds_included': False,
+        'spy_annual_volatility': 0.0,
+        'spy_max_drawdown': 0.0,
     }
 
 

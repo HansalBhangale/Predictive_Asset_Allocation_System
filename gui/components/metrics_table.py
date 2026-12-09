@@ -55,7 +55,7 @@ def render_metrics_comparison(backtest_result: dict):
 
     # Volatility
     port_vol = backtest_result.get('annual_volatility', 0)
-    spy_vol = backtest_result.get('annual_volatility', 0.25)
+    spy_vol = backtest_result.get('spy_annual_volatility', 0.0)
     metrics_data.append({
         'Metric': 'Volatility',
         'Portfolio': f"{port_vol * 100:.1f}%",
@@ -97,7 +97,7 @@ def render_metrics_comparison(backtest_result: dict):
 
     # Max Drawdown
     max_dd = backtest_result.get('max_drawdown', 0)
-    spy_dd = -0.25
+    spy_dd = backtest_result.get('spy_max_drawdown', 0.0)
     metrics_data.append({
         'Metric': 'Max Drawdown',
         'Portfolio': f"{max_dd * 100:.1f}%",
