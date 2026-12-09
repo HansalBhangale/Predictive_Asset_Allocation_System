@@ -21,29 +21,17 @@ import pandas as pd
 from pathlib import Path
 import sys
 import warnings
-from composite.portfolio_enhanced import (
-    build_portfolio_enhanced, print_enhanced_report,
-    get_enhanced_params, calculate_bucket_weights, load_bond_scores,
-)
 from composite.loaders import load_daily_prices_panel, load_risk_model_artifact
 
 warnings.filterwarnings('ignore')
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-
-
 from composite.scorer import compute_composite_scores
 from composite.stock_risk import compute_stock_risk_scores
-from composite.portfolio import (
-    build_portfolio, print_portfolio_report,
-    get_investor_params, get_assigned_buckets,
-)
 from composite.portfolio_enhanced import (
-    build_portfolio_enhanced, print_enhanced_report,
-    get_enhanced_params, calculate_bucket_weights,
+    build_portfolio_enhanced, print_enhanced_report, load_bond_scores,
 )
-from composite.backtest import backtest_all_buckets, print_backtest_summary
 
 
 # =============================================================================
@@ -208,7 +196,6 @@ def run_portfolio_generation(
     capital: float = 100_000,
     output_dir: str = 'output_composite',
     script_dir: Path = None,
-    use_enhanced: bool = True,
 ) -> dict:
     """
     Full pipeline: score stocks → compute risk → build portfolio.
@@ -323,9 +310,6 @@ def main():
     parser.add_argument('--risk-model', type=str,
                        default='risk prediction/risk_tolerance_model.pkl',
                        help='Path to trained risk prediction model')
-    parser.add_argument('--enhanced', action='store_true', default=True,
-                       help='Use enhanced portfolio builder (default: True)')
-    
 
     args = parser.parse_args()
     if args.backtest:

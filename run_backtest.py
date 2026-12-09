@@ -16,7 +16,6 @@ from pathlib import Path
 from composite.regime import detect_market_regime
 import warnings
 import argparse
-import warnings
 
 
 warnings.filterwarnings('ignore')

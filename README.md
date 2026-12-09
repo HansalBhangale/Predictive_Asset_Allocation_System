@@ -81,7 +81,7 @@ flowchart TB
 
     FundML --> Comp
     TechML --> Comp
-    SentPipe -.->|0% Default| Comp
+    SentPipe -.->|0% backtest / 10% live| Comp
     Regime --> Comp
     Regime --> Port
 
@@ -168,7 +168,7 @@ flowchart TD
 ├── sp500_technical/               # Technical feature engineering & walk-forward LightGBM
 ├── risk prediction/               # Investor risk tolerance model trained on SCF 2022
 ├── bond_ml/                       # Deterministic rules-based bond ETF scoring pipeline
-├── sentiment/                     # Optional FinBERT news sentiment module (0% default weight)
+├── sentiment/                     # Optional FinBERT news sentiment module (0% backtest / 10% live)
 ├── composite/                     # Core portfolio construction & shared infrastructure
 │   ├── loaders.py                 # Centralized risk-model unpickler & daily price panel loader
 │   ├── scorer.py                  # Composite Fundamental/Technical/Sentiment scorer
@@ -219,23 +219,23 @@ flowchart TD
   - Splits post-warmup development quarters into strictly disjoint validation folds. Every fold's training set enforces both exact label-end purging (`label_end_date < val_start_dt`) and a true quarter-level separation (`dev_period <= val_start_period - gap`).
   - Fits winsorization bounds (1st/99th percentiles) and imputation medians strictly on `X_train` inside each fold.
 - **Fundamental Ensemble (`sp500_ml`):** `WalkForwardEnsemble` averaging predictions across all purged folds, using strict feature allow-listing and point-in-time sector z-scoring.
-- **Technical Ensemble (`sp500_technical`):** 24 vectorized price/volume indicators (RSI, MACD, Bollinger Bands, multi-horizon momentum, downside deviation, beta, ATR, relative volume) trained under the same purged walk-forward protocol.
+- **Technical Ensemble (`sp500_technical`):** 24 vectorized price/volume indicators (RSI, Bollinger Bands, multi-horizon momentum, downside deviation, beta, ATR, relative volume) trained under the same purged walk-forward protocol.
 
 ### 3. Shared Loading Infrastructure (`composite/loaders.py`)
 - **Custom Unpickler (`_RiskModelUnpickler`):** Resolves legacy `__main__` pickle stubs (`PCABasedRiskScorer`, `EmpiricalCorrelationScorer`) in a single shared module, eliminating duplicated stub classes across CLI entry points and Streamlit pages.
 - **Centralized Price Panel Loader (`load_daily_prices_panel`):** Loads `daily_prices_all.csv` and cleanly separates equity OHLCV from the `SPY` benchmark.
-- **Zero Redundant Loop I/O:** `run_backtest.py` loads `technical_features.csv` once outside the 20-quarter loop and slices point-in-time per quarter, eliminating ~600 MB of redundant CSV parsing per run.
+- **Zero Redundant Loop I/O:** `run_backtest.py` loads `technical_features.csv` once before the quarterly loop and slices point-in-time per quarter, eliminating ~600 MB of redundant CSV parsing per run.
 
 ### 4. Investor Risk Profiling & Empirical Stock Risk (`risk prediction` & `composite/stock_risk.py`)
-- **Investor Risk Model:** Trained on the 2022 Survey of Consumer Finances (SCF, ~30,000 households) using Random Forest / XGBoost to map demographic and financial inputs to a 0–100 Investor Risk Score.
-- **Empirical Stock Risk Scorer:** Scores every S&P 500 stock (0–100) from realized volatility, market beta, maximum drawdown, and fundamental risk, assigning stocks into 5 risk buckets validated empirically.
+- **Investor Risk Model:** Trained on the 2022 Survey of Consumer Finances (SCF, 22,975 records) using Random Forest / XGBoost to map demographic and financial inputs to a 0–100 Investor Risk Score.
+- **Empirical Stock Risk Scorer:** Scores every S&P 500 stock (0–100) from realized volatility, market beta, maximum drawdown, and fundamental risk, assigning stocks into 5 risk buckets used for risk matching.
 
 ### 5. Macro Regime Tilting, HRP-Tilted Optimization & Explainability (`composite/`)
 - **Macro Regime Detector (`composite/regime.py`):** Evaluates SPY vs. 200-day SMA, 63-day realized volatility, and 126-day drawdown to classify `Risk-On`, `Neutral`, and `Risk-Off` regimes, dynamically tilting Fundamental/Technical weights and scaling defensive cash exposure.
 - **HRP-Tilted Portfolio Builder (`composite/portfolio_enhanced.py`):** Combines Hierarchical Risk Parity (HRP) covariance clustering with composite score tilting while enforcing hard diversification limits (**max 25% per sector**, **max 20% per stock**).
 - **SHAP Explainability (`composite/explain.py`):** Computes per-stock Fundamental and Technical SHAP feature contributions so users can inspect *why* each holding was selected.
 - **Rules-Based Bond Scoring (`bond_ml`):** Deterministic 4-factor engine (`35% Duration + 25% Credit + 25% Momentum + 15% Yield`), replacing an overfit exploratory LightGBM bond model.
-- **Optional News Sentiment (`sentiment`):** FinBERT (`ProsusAI/finbert`) integration defaults to **0% weight** so historical backtests remain free of look-ahead news bias.
+- **Optional News Sentiment (`sentiment`):** FinBERT (`ProsusAI/finbert`) integration uses **0% weight in historical backtests** so they remain free of look-ahead news bias; the live GUI applies **10%** when real-time sentiment is available.
 
 #### Dynamic Asset Allocation Glide Path
 
@@ -266,38 +266,39 @@ flowchart TD
 
 ## 📈 Out-of-Sample Performance (2022–2026)
 
-All metrics below are generated strictly out-of-sample (`2022-03-31` to `2026-12-31`) using purged walk-forward ensembles, point-in-time `available_date` alignment, HRP-tilted weighting, and profile cash sleeves (`55% / 35% / 10%` cash at ~3%/yr T-bill proxy).
+All metrics below are generated strictly out-of-sample (`2022-03-31` to `2026-09-30`) using purged walk-forward ensembles, point-in-time `available_date` alignment, HRP-tilted weighting, and the non-equity sleeve (`55% / 35% / 10%` combined bonds + cash for Conservative / Moderate / Aggressive) proxied at a 4%/yr T-bill rate rather than historical bond ETF returns.
 
 ### 1. Institutional Mark-to-Market Summary (Non-Overlapping Quarterly, Net of 10 bps/side)
 
 | Profile | Net CAGR | Ann. Vol | Sharpe | Sortino | Max Drawdown | Calmar | Avg. Turnover |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Conservative** | `+8.80%` | `6.98%` | **`1.25`** | **`2.46`** | **`-4.01%`** | **`2.19`** | `22.8%` |
-| **Moderate** | `+11.70%` | `9.59%` | **`1.21`** | **`1.97`** | **`-7.21%`** | **`1.62`** | `33.2%` |
-| **Aggressive** | **`+20.52%`** | `24.79%` | **`0.88`** | **`1.11`** | **`-15.45%`** | **`1.33`** | `45.8%` |
-| **S&P 500 (SPY)** | `+11.99%` | `15.47%` | `0.82` | `0.82` | `-20.25%` | `0.59` | `0.0%` |
+| **Conservative** | `+8.19%` | `6.71%` | `0.62` | **`1.00`** | **`-3.74%`** | **`2.19`** | `23.2%` |
+| **Moderate** | `+10.67%` | `9.41%` | `0.71` | **`0.88`** | **`-7.04%`** | **`1.51`** | `33.3%` |
+| **Aggressive** | **`+22.73%`** | `25.15%` | **`0.79`** | **`0.86`** | **`-14.78%`** | **`1.54`** | `46.2%` |
+| **S&P 500 (SPY)** | `+13.86%` | `15.45%` | `0.67` | `0.58` | `-20.25%` | `0.68` | `0.0%` |
 
 ### 2. Factor Attribution Summary (Quarterly Net Returns)
 
 | Profile | Ann. Alpha | $t$-stat | $R^2$ | Market Beta (`Mkt-RF`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Conservative** | `+6.83%` | `2.00` | `0.13` | `+0.17` |
-| **Moderate** | `+7.54%` | `1.79` | `0.30` | `+0.34` |
-| **Aggressive** | `+6.02%` | `0.75` | `0.62` | `+1.26` |
+| **Conservative** | `+5.14%` | `1.61` | `0.25` | `+0.22` |
+| **Moderate** | `+4.88%` | `1.28` | `0.45` | `+0.41` |
+| **Aggressive** | `+5.70%` | `0.66` | `0.61` | `+1.27` |
 
 ### 3. Rolling 1-Year Total Returns (15 Matured Overlapping Windows, Gross of Costs)
 
 | Profile | Matured Windows | Avg. 1Y Total Return | Std of 1Y Returns | Return / Vol (1Y) | % Positive 1Y |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Conservative** | 15 | `+9.30%` | `5.65%` | `1.65` | `87%` |
-| **Moderate** | 15 | `+14.42%` | `9.75%` | `1.48` | `93%` |
-| **Aggressive** | 15 | `+41.11%` | `17.91%` | `2.30` | `100%` |
+| **Conservative** | 15 | `+9.86%` | `5.65%` | `1.75` | `93%` |
+| **Moderate** | 15 | `+14.78%` | `9.75%` | `1.52` | `93%` |
+| **Aggressive** | 15 | `+41.21%` | `17.91%` | `2.30` | `100%` |
 | **S&P 500 (SPY)** | 15 | `+19.22%` | `9.67%` | `1.99` | `93%` |
 
 ### ⚠️ Known Limitations & Honest Caveats
 1. **Survivorship Bias:** Backtests use current S&P 500 constituents; historically delisted constituents are not yet modeled.
-2. **Cash Proxy in Backtest:** `run_backtest.py` proxies the non-equity sleeve with a 3% annualized T-bill/cash rate rather than historical bond ETF total returns.
+2. **Non-Equity Proxy in Backtest:** `run_backtest.py` proxies the combined bond + cash sleeve with a 4% annualized T-bill/cash rate rather than historical bond ETF total returns.
 3. **Illustrative Projections:** Monte Carlo outputs are scenario ranges conditioned on realized return/volatility/kurtosis estimates, not predictive probabilities.
+4. **Risk-Bucket Validation:** Current out-of-sample diagnostics show near-zero correlation with forward returns (`0.0006`) and volatility (`0.0158`) and non-monotonic quartiles; the 5 buckets are used for risk matching and diversification, not as a validated return signal.
 
 ---
 
