@@ -251,11 +251,11 @@ def calculate_bucket_weights(risk_score: float) -> Dict:
     elif risk_score <= 35:
         return {'buckets': [1, 2, 3, 4], 'bucket_weights': [0.25, 0.30, 0.30, 0.15]}
     elif risk_score <= 50:
-        return {'buckets': [2, 3, 4, 5], 'bucket_weights': [0.15, 0.30, 0.35, 0.20]}
+        return {'buckets': [2, 3, 4, 5], 'bucket_weights': [0.10, 0.25, 0.40, 0.25]}
     elif risk_score <= 70:
-        return {'buckets': [3, 4, 5], 'bucket_weights': [0.25, 0.50, 0.25]}
+        return {'buckets': [3, 4, 5], 'bucket_weights': [0.15, 0.40, 0.45]}
     elif risk_score <= 85:
-        return {'buckets': [4, 5], 'bucket_weights': [0.25, 0.75]}
+        return {'buckets': [4, 5], 'bucket_weights': [0.20, 0.80]}
     else:
         return {'buckets': [5], 'bucket_weights': [1.0]}
 
@@ -360,6 +360,7 @@ def _optimize_weights_enhanced(
     sector_map: Dict[str, str] = None,
     max_sector_weight: float = MAX_SECTOR_WEIGHT,
     as_of_date: Optional[str] = None,
+    tilt_power: float = 0.5,
 ) -> Optional[np.ndarray]:
     """Optimize weights with Hierarchical Risk Parity (HRP).
 
@@ -416,7 +417,10 @@ def _optimize_weights_enhanced(
         # Tilt toward composite score: w_i ∝ hrp_i * sqrt(score_i).
         # sqrt softens the tilt — pure score-weighting was the old fallback.
         score_lookup = {t: final_scores[tickers.index(t)] for t in available}
-        tilt = np.sqrt(np.maximum(np.array([score_lookup[t] for t in available]), 1e-6))
+        scores_arr = np.maximum(np.array([score_lookup[t] for t in available]), 1e-6)
+        # Normalize scores around their cross-sectional mean before raising to tilt_power
+        norm_scores = scores_arr / max(float(scores_arr.mean()), 1e-6)
+        tilt = np.power(norm_scores, tilt_power)
         tilted = hrp_arr * tilt
         if tilted.sum() <= 0:
             return None
@@ -668,6 +672,8 @@ def build_portfolio_enhanced(
     max_weight = MAX_STOCK_WEIGHT
     min_weight = 0.02
 
+    tilt_power = 0.5 + 1.5 * (np.clip(investor_risk_score, 0.0, 100.0) / 100.0)
+
     if use_optimization and sector_map:
         weights = _optimize_weights_enhanced(
             portfolio_stocks,
@@ -677,6 +683,7 @@ def build_portfolio_enhanced(
             sector_map=sector_map,
             max_sector_weight=MAX_SECTOR_WEIGHT,
             as_of_date=as_of_date,
+            tilt_power=float(tilt_power),
         )
     else:
         weights = None

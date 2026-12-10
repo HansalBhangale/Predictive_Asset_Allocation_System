@@ -13,6 +13,7 @@ from api.security import (
     set_refresh_cookie,
 )
 from services.database import login_user, register_user
+from services.database.auth import DB_UNAVAILABLE
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -22,7 +23,11 @@ def register(req: RegisterRequest, response: Response):
     res = register_user(email=req.email, password=req.password, name=req.name)
     if not res.get("success"):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=(
+                status.HTTP_503_SERVICE_UNAVAILABLE
+                if res.get("error") == DB_UNAVAILABLE
+                else status.HTTP_400_BAD_REQUEST
+            ),
             detail=res.get("error", "Registration failed"),
         )
 
@@ -45,7 +50,11 @@ def login(req: LoginRequest, response: Response):
     res = login_user(email=req.email, password=req.password)
     if not res.get("success"):
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=(
+                status.HTTP_503_SERVICE_UNAVAILABLE
+                if res.get("error") == DB_UNAVAILABLE
+                else status.HTTP_401_UNAUTHORIZED
+            ),
             detail=res.get("error", "Invalid credentials"),
         )
 

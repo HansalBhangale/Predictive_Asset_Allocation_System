@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 USERS_COLLECTION = "users"
 
+DB_UNAVAILABLE = "Database connection unavailable."
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -89,7 +91,7 @@ def register_user(email: str, password: str, name: str) -> dict:
 
     db = get_db()
     if db is None:
-        return {"success": False, "error": "Database connection unavailable."}
+        return {"success": False, "error": DB_UNAVAILABLE}
 
     email = email.strip().lower()
     name = name.strip()
@@ -154,7 +156,7 @@ def login_user(email: str, password: str) -> dict:
 
     db = get_db()
     if db is None:
-        return {"success": False, "error": "Database connection unavailable."}
+        return {"success": False, "error": DB_UNAVAILABLE}
 
     email = email.strip().lower()
 

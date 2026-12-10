@@ -4,10 +4,10 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+# Load both: load_dotenv() does not override already-set vars, so root wins on duplicates.
 for env_candidate in [Path(__file__).parent.parent / ".env", Path(__file__).parent.parent / "gui" / ".env"]:
     if env_candidate.exists():
         load_dotenv(dotenv_path=env_candidate)
-        break
 
 
 class Settings:

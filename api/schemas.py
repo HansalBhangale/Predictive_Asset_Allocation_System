@@ -57,6 +57,19 @@ class BacktestJobRequest(BaseModel):
     start_date: str = "2024-01-01"
     commission_bps: float = 5.0
     slippage_bps: float = 5.0
+    use_dynamic_regime: bool = False
+    equity_target: Optional[float] = Field(default=None, ge=5, le=95)
+
+
+class PointInTimeBacktestRequest(BaseModel):
+    risk_score: float = Field(..., ge=0, le=100)
+    capital: float = Field(..., ge=1000)
+    start_date: str = "2024-01-01"
+    end_date: Optional[str] = None
+    use_regime: bool = True
+    equity_target: Optional[float] = Field(default=None, ge=5, le=95)
+    commission_bps: float = 5.0
+    slippage_bps: float = 5.0
 
 
 class MonteCarloJobRequest(BaseModel):
@@ -65,10 +78,12 @@ class MonteCarloJobRequest(BaseModel):
     annual_vol: float = Field(..., gt=0)
     spy_return: float = 0.10
     spy_vol: float = 0.15
+    benchmark_return: Optional[float] = None
+    benchmark_vol: Optional[float] = None
+    benchmark_label: str = "Matched Benchmark"
     n_months: int = Field(default=24, ge=1, le=120)
-    tier: Literal["conservative", "base", "optimistic"] = "conservative"
-    n_simulations: int = Field(default=10000, ge=1000, le=25000)
-
+    tier: Literal["conservative", "base", "optimistic"] = "base"
+    n_simulations: int = Field(default=5000, ge=1000, le=25000)
 
 # --- Saved Portfolios & Rebalancing ---
 class SavePortfolioRequest(BaseModel):

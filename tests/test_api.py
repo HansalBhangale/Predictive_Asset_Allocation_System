@@ -1,5 +1,6 @@
 """FastAPI integration tests: health, regime, auth guard, portfolio generation, async analytics."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
@@ -71,3 +72,38 @@ def test_generate_portfolio_and_async_monte_carlo():
         assert poll.status_code == 200
         assert poll.json()["status"] == "completed"
         assert "var_95" in poll.json()["result"]
+
+
+def test_backtest_equity_target_is_applied():
+    token = create_access_token("test-user-2", "test2@example.com", "Test User")
+    headers = {"Authorization": f"Bearer {token}"}
+    portfolio = {
+        "cash_weight": 10.0,
+        "allocations": [
+            {"ticker": "AAPL", "type": "Equity", "weight_pct": 45.0},
+            {"ticker": "MSFT", "type": "Equity", "weight_pct": 45.0},
+        ],
+    }
+
+    with TestClient(app) as client:
+        start = client.post(
+            "/api/analytics/backtest",
+            json={
+                "portfolio": portfolio,
+                "start_date": "2024-01-02",
+                "equity_target": 80.0,
+            },
+            headers=headers,
+        )
+        assert start.status_code == 202
+
+        poll = client.get(
+            f"/api/analytics/jobs/{start.json()['job_id']}", headers=headers
+        )
+        assert poll.status_code == 200
+        body = poll.json()
+        assert body["status"] == "completed", body.get("error")
+        result = body["result"]
+        assert result["mode"] == "static"
+        assert result["equity_target"] == 80.0
+        assert result["benchmark_weights"]["equity"] == pytest.approx(0.8, abs=0.01)

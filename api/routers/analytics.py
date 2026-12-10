@@ -7,11 +7,20 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
-from api.schemas import BacktestJobRequest, MonteCarloJobRequest
+from api.schemas import (
+    BacktestJobRequest,
+    MonteCarloJobRequest,
+    PointInTimeBacktestRequest,
+)
 from api.security import get_current_user
-from services.backtest_service import calculate_real_backtest, serialize_backtest_for_api
+from services.backtest_service import (
+    apply_equity_target,
+    calculate_real_backtest,
+    serialize_backtest_for_api,
+)
 from services.data_registry import registry
-from services.monte_carlo import calculate_var, run_monte_carlo
+from services.monte_carlo import run_all_tiers_monte_carlo
+from services.pit_backtest_service import run_point_in_time_backtest
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
@@ -44,14 +53,20 @@ def _run_backtest_job(job_id: str, req: BacktestJobRequest) -> None:
     try:
         if not registry.is_loaded:
             registry.load_all()
+        portfolio = req.portfolio
+        if req.equity_target is not None:
+            portfolio = apply_equity_target(portfolio, req.equity_target)
         bt = calculate_real_backtest(
-            portfolio=req.portfolio,
+            portfolio=portfolio,
             daily_prices=registry.daily_prices,
             spy_daily=registry.spy_daily,
             start_date=req.start_date,
             commission_bps=req.commission_bps,
             slippage_bps=req.slippage_bps,
+            use_dynamic_regime=req.use_dynamic_regime,
         )
+        bt["mode"] = "static"
+        bt["equity_target"] = req.equity_target
         _JOBS[job_id]["result"] = serialize_backtest_for_api(bt)
         _JOBS[job_id]["status"] = "completed"
     except Exception as exc:
@@ -60,38 +75,44 @@ def _run_backtest_job(job_id: str, req: BacktestJobRequest) -> None:
         _JOBS[job_id]["error"] = str(exc)
 
 
-def _strip_all_values(mc_result: Dict[str, Any]) -> Dict[str, Any]:
-    """Remove bulky 10,000-element raw path arrays before sending JSON to the client."""
-    cleaned = dict(mc_result)
-    for section in ("actual", "blend", "spy_baseline"):
-        if section in cleaned and "percentiles" in cleaned[section]:
-            cleaned[section] = dict(cleaned[section])
-            cleaned[section]["percentiles"] = {
-                str(k): {pk: pv for pk, pv in v.items() if pk != "all_values"}
-                for k, v in cleaned[section]["percentiles"].items()
-            }
-    return cleaned
+def _run_pit_backtest_job(job_id: str, req: PointInTimeBacktestRequest) -> None:
+    _JOBS[job_id]["status"] = "running"
+    try:
+        bt = run_point_in_time_backtest(
+            risk_score=req.risk_score,
+            capital=req.capital,
+            start_date=req.start_date,
+            end_date=req.end_date,
+            use_regime=req.use_regime,
+            equity_target=req.equity_target,
+            commission_bps=req.commission_bps,
+            slippage_bps=req.slippage_bps,
+        )
+        _JOBS[job_id]["result"] = serialize_backtest_for_api(bt)
+        _JOBS[job_id]["status"] = "completed"
+    except Exception as exc:
+        logger.exception("PIT backtest job %s failed", job_id)
+        _JOBS[job_id]["status"] = "failed"
+        _JOBS[job_id]["error"] = str(exc)
 
 
 def _run_monte_carlo_job(job_id: str, req: MonteCarloJobRequest) -> None:
     _JOBS[job_id]["status"] = "running"
     try:
-        mc = run_monte_carlo(
+        payload = run_all_tiers_monte_carlo(
             initial_capital=req.initial_capital,
             annual_return=req.annual_return,
             annual_vol=req.annual_vol,
             spy_return=req.spy_return,
             spy_vol=req.spy_vol,
+            benchmark_return=req.benchmark_return,
+            benchmark_vol=req.benchmark_vol,
+            benchmark_label=req.benchmark_label,
             n_simulations=req.n_simulations,
             time_horizons=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
             n_months=req.n_months,
-            tier=req.tier,
+            default_tier=req.tier,
         )
-        var_95 = calculate_var(mc, horizon=10, confidence_level=0.95)
-        var_99 = calculate_var(mc, horizon=10, confidence_level=0.99)
-        payload = _strip_all_values(mc)
-        payload["var_95"] = var_95
-        payload["var_99"] = var_99
         _JOBS[job_id]["result"] = payload
         _JOBS[job_id]["status"] = "completed"
     except Exception as exc:
@@ -108,6 +129,17 @@ def start_backtest_job(
 ):
     job_id = _create_job(user["user_id"], "backtest")
     background_tasks.add_task(_run_backtest_job, job_id, req)
+    return {"job_id": job_id, "status": "pending"}
+
+
+@router.post("/backtest/pit", status_code=status.HTTP_202_ACCEPTED)
+def start_pit_backtest_job(
+    req: PointInTimeBacktestRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
+    job_id = _create_job(user["user_id"], "pit_backtest")
+    background_tasks.add_task(_run_pit_backtest_job, job_id, req)
     return {"job_id": job_id, "status": "pending"}
 
 

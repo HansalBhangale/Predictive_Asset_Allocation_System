@@ -7,9 +7,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.config import settings
-from api.routers import auth, regime
-from services.data_registry import registry
 from api.routers import analytics, auth, portfolio, regime, saved
+from services.data_registry import registry
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -37,8 +36,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(auth.router)
-app.include_router(regime.router)
 app.include_router(auth.router)
 app.include_router(regime.router)
 app.include_router(portfolio.router)

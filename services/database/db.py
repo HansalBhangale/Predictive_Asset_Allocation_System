@@ -12,15 +12,11 @@ from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
-
-# Load .env from the gui/ directory (one level above this file's package folder)
-for env_candidate in [
-    Path(__file__).parent.parent.parent / ".env",
-    Path(__file__).parent.parent.parent / "gui" / ".env",
-]:
-    if env_candidate.exists():
-        load_dotenv(dotenv_path=env_candidate)
-        break
+_root = Path(__file__).parent.parent.parent
+# Load both: load_dotenv() does not override already-set vars, so root wins on duplicates.
+for _env_path in (_root / ".env", _root / "gui" / ".env"):
+    if _env_path.exists():
+        load_dotenv(dotenv_path=_env_path)
 from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import (

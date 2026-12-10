@@ -5,6 +5,7 @@ Zero Streamlit dependencies. Uses a two-tier (in-memory + local CSV) TTL cache
 for bond ETF price histories so `yfinance` is queried at most once per ticker/day.
 """
 
+import copy
 import logging
 import time
 import warnings
@@ -142,14 +143,80 @@ def fetch_bond_prices(
     return pd.concat(frames, ignore_index=True)
 
 
+def apply_equity_target(portfolio: Dict, target_pct: float) -> Dict:
+    """Return a copy with the equity sleeve set to target_pct of capital.
+
+    Raises equity by spending cash first, then bonds. Lowers equity by
+    raising cash. Bonds are never increased by this helper.
+    """
+
+    def is_bond(alloc: Dict) -> bool:
+        return alloc.get("type") == "Bond" or (
+            alloc.get("type") is None and alloc.get("ticker") in BOND_ETFS
+        )
+
+    allocations = portfolio.get("allocations") or []
+    current_equity = sum(
+        float(a.get("weight_pct", 0.0) or 0.0) for a in allocations if not is_bond(a)
+    )
+    if current_equity <= 0:
+        return portfolio
+
+    current_bond = sum(
+        float(a.get("weight_pct", 0.0) or 0.0) for a in allocations if is_bond(a)
+    )
+    target = float(np.clip(float(target_pct), 5.0, 95.0))
+    new_bond = min(current_bond, 100.0 - target)
+    new_cash = max(0.0, 100.0 - target - new_bond)
+
+    out = copy.deepcopy(portfolio)
+    for alloc in out.get("allocations", []):
+        old_weight = float(alloc.get("weight_pct", 0.0) or 0.0)
+        if is_bond(alloc):
+            alloc["weight_pct"] = (
+                round(old_weight * new_bond / current_bond, 2)
+                if current_bond > 0
+                else 0.0
+            )
+        else:
+            alloc["weight_pct"] = round(old_weight * target / current_equity, 2)
+
+    invested = sum(
+        float(a.get("capital_allocated", 0.0) or 0.0) for a in out.get("allocations", [])
+    )
+    total_capital = invested + float(out.get("cash_amount", 0.0) or 0.0)
+    if total_capital <= 0:
+        total_capital = (
+            float(out.get("equity_amount", 0.0) or 0.0)
+            + float(out.get("bond_amount", 0.0) or 0.0)
+            + float(out.get("cash_amount", 0.0) or 0.0)
+        )
+
+    for alloc in out.get("allocations", []):
+        alloc["capital_allocated"] = round(
+            total_capital * float(alloc["weight_pct"]) / 100.0, 2
+        )
+
+    out["equity_weight"] = round(target, 2)
+    out["bond_weight"] = round(new_bond, 2)
+    out["cash_weight"] = round(new_cash, 2)
+    out["equity_amount"] = round(total_capital * target / 100.0, 2)
+    out["bond_amount"] = round(total_capital * new_bond / 100.0, 2)
+    out["cash_amount"] = round(total_capital * new_cash / 100.0, 2)
+    return out
+
+
 def calculate_real_backtest(
     portfolio: Dict,
     daily_prices: pd.DataFrame,
     spy_daily: pd.DataFrame,
     start_date: str = "2024-01-01",
+    end_date: Optional[str] = None,
     commission_bps: float = DEFAULT_COMMISSION_BPS,
     slippage_bps: float = DEFAULT_SLIPPAGE_BPS,
     cash_annual_rate: float = 0.04,
+    use_dynamic_regime: bool = False,
+    risk_off_exposure: float = 0.75,
 ) -> Dict:
     """
     Calculate historical performance of a portfolio vs S&P 500 across a common
@@ -186,10 +253,17 @@ def calculate_real_backtest(
     spy_daily = spy_daily.copy()
     daily_prices["date"] = _normalize_date_series(daily_prices["date"])
     spy_daily["date"] = _normalize_date_series(spy_daily["date"])
-
+    # Compute 200-day SMA on full SPY history before slicing (shifted 1 day = zero lookahead)
+    spy_full_prices = spy_daily.groupby("date")["adj_close"].last().sort_index()
+    spy_sma200 = spy_full_prices.rolling(window=200, min_periods=50).mean()
+    historical_risk_off = (spy_full_prices < spy_sma200).shift(1).fillna(False)
     start_ts = pd.Timestamp(start_date).normalize()
+    end_ts = pd.Timestamp(end_date).normalize() if end_date else None
     daily_prices = daily_prices[daily_prices["date"] >= start_ts]
     spy_daily = spy_daily[spy_daily["date"] >= start_ts]
+    if end_ts is not None:
+        daily_prices = daily_prices[daily_prices["date"] <= end_ts]
+        spy_daily = spy_daily[spy_daily["date"] <= end_ts]
 
     if daily_prices.empty or spy_daily.empty:
         return _empty_backtest_result(start_date)
@@ -269,15 +343,51 @@ def calculate_real_backtest(
     cash_weight = float(np.clip(cash_weight, 0.0, 1.0))
     cash_daily_ret = (1.0 + cash_annual_rate) ** (1.0 / 252.0) - 1.0
 
-    if not stock_returns.empty and not bond_returns.empty:
-        sleeve_dates = stock_returns.index.intersection(bond_returns.index)
-        stock_contrib = (stock_returns.loc[sleeve_dates] * stock_w).sum(axis=1)
-        bond_contrib = (bond_returns.loc[sleeve_dates] * bond_w).sum(axis=1)
-        port_daily_return = stock_contrib + bond_contrib + (cash_weight * cash_daily_ret)
-    elif not stock_returns.empty:
-        port_daily_return = (stock_returns * stock_w).sum(axis=1) + (cash_weight * cash_daily_ret)
+    stock_contrib = (
+        (stock_returns * stock_w).sum(axis=1)
+        if not stock_returns.empty and len(stock_w) > 0
+        else pd.Series(dtype=float)
+    )
+    bond_contrib = (
+        (bond_returns * bond_w).sum(axis=1)
+        if not bond_returns.empty and len(bond_w) > 0
+        else pd.Series(dtype=float)
+    )
+
+    if not stock_contrib.empty and not bond_contrib.empty:
+        sleeve_dates = stock_contrib.index.intersection(bond_contrib.index)
+        stock_contrib = stock_contrib.loc[sleeve_dates]
+        bond_contrib = bond_contrib.loc[sleeve_dates]
+        invested_daily_return = stock_contrib + bond_contrib
+    elif not stock_contrib.empty:
+        invested_daily_return = stock_contrib
     else:
-        port_daily_return = (bond_returns * bond_w).sum(axis=1) + (cash_weight * cash_daily_ret)
+        invested_daily_return = bond_contrib
+
+    regime_risk_off_pct = 0.0
+    if use_dynamic_regime:
+        risk_off_aligned = (
+            historical_risk_off.reindex(invested_daily_return.index)
+            .fillna(False)
+            .astype(bool)
+        )
+        daily_exposure = np.where(risk_off_aligned.values, risk_off_exposure, 1.0)
+        # Scale the whole portfolio, not just the risky sleeve, so the strategic
+        # cash allocation is preserved instead of being levered back into risk.
+        base_daily_return = invested_daily_return + (cash_weight * cash_daily_ret)
+        port_daily_return = (
+            base_daily_return * daily_exposure
+            + (1.0 - daily_exposure) * cash_daily_ret
+        )
+        regime_risk_off_pct = float(risk_off_aligned.mean() * 100.0)
+        avg_exposure = float(daily_exposure.mean())
+        effective_cash_weight = float(
+            1.0 - avg_exposure * (1.0 - cash_weight)
+        )
+    else:
+        port_daily_return = invested_daily_return + (cash_weight * cash_daily_ret)
+        effective_cash_weight = cash_weight
+        avg_exposure = 1.0
 
     spy_returns = spy_prices.loc[:common_end_ts].pct_change(fill_method=None).dropna()
     common_dates = port_daily_return.index.intersection(spy_returns.index)
@@ -292,7 +402,7 @@ def calculate_real_backtest(
     risk_free_rate = 0.04
 
     one_way_cost = (commission_bps + slippage_bps) / 10000.0
-    invested_weight = max(0.0, 1.0 - cash_weight)
+    invested_weight = max(0.0, 1.0 - effective_cash_weight)
     initial_cost = one_way_cost * invested_weight
 
     annual_return_gross = port_daily_return.mean() * trading_days
@@ -320,9 +430,104 @@ def calculate_real_backtest(
     spy_running_max = spy_cumulative.cummax()
     spy_drawdown = (spy_cumulative - spy_running_max) / spy_running_max
     spy_max_drawdown = spy_drawdown.min()
+    # --- Matched Policy Benchmark (same average Equity / Bond / Cash exposures) ---
+    stock_sum = float(stock_w.sum()) if len(stock_w) > 0 else 0.0
+    bond_sum = float(bond_w.sum()) if len(bond_w) > 0 else 0.0
 
+    bm_eq_w = stock_sum * avg_exposure
+    bm_bond_w = bond_sum * avg_exposure
+    bm_cash_w = cash_weight + (1.0 - avg_exposure) * (1.0 - cash_weight)
+
+    bm_total_w = bm_eq_w + bm_bond_w + bm_cash_w
+    if bm_total_w > 0:
+        bm_eq_w, bm_bond_w, bm_cash_w = (
+            bm_eq_w / bm_total_w,
+            bm_bond_w / bm_total_w,
+            bm_cash_w / bm_total_w,
+        )
+
+    agg_returns = pd.Series(cash_daily_ret, index=common_dates)
+    if bm_bond_w > 0:
+        agg_raw = fetch_bond_prices(["AGG"], start_date, bond_fetch_end)
+        if not agg_raw.empty:
+            agg_raw["date"] = _normalize_date_series(agg_raw["date"])
+            agg_series = (
+                agg_raw.groupby("date")["adj_close"].last().sort_index()
+            )
+            agg_pct = agg_series.pct_change(fill_method=None).reindex(common_dates)
+            if agg_pct.notna().sum() >= 20:
+                agg_returns = agg_pct.fillna(0.0)
+
+    bm_daily_return = (
+        bm_eq_w * spy_returns
+        + bm_bond_w * agg_returns
+        + bm_cash_w * cash_daily_ret
+    )
+    bm_annual_return = float(bm_daily_return.mean() * trading_days)
+    bm_annual_vol = float(bm_daily_return.std() * np.sqrt(trading_days))
+    bm_sharpe = (
+        float((bm_annual_return - risk_free_rate) / bm_annual_vol)
+        if bm_annual_vol > 0
+        else 0.0
+    )
+    bm_cumulative = (1 + bm_daily_return).cumprod()
+    bm_running_max = bm_cumulative.cummax()
+    bm_drawdown = (bm_cumulative - bm_running_max) / bm_running_max
+    bm_max_drawdown = float(bm_drawdown.min())
+
+    eq_pct = int(round(bm_eq_w * 100))
+    bd_pct = int(round(bm_bond_w * 100))
+    cs_pct = max(0, 100 - eq_pct - bd_pct)
+    bm_label = (
+        f"{eq_pct}/{bd_pct} SPY/AGG"
+        if cs_pct <= 2
+        else f"{eq_pct}/{bd_pct}/{cs_pct} SPY/AGG/Cash"
+    )
     beat_spy = annual_return > spy_annual_return
     outperformance = annual_return - spy_annual_return
+
+    # --- Gross return attribution by sleeve ---
+    exposure = pd.Series(1.0, index=common_dates)
+    if use_dynamic_regime:
+        exposure = (
+            pd.Series(daily_exposure, index=invested_daily_return.index)
+            .reindex(common_dates)
+            .fillna(1.0)
+        )
+    stock_daily = (
+        stock_contrib.reindex(common_dates).fillna(0.0)
+        if not stock_contrib.empty
+        else pd.Series(0.0, index=common_dates)
+    )
+    bond_daily = (
+        bond_contrib.reindex(common_dates).fillna(0.0)
+        if not bond_contrib.empty
+        else pd.Series(0.0, index=common_dates)
+    )
+    equity_contribution_annual = float((stock_daily * exposure).mean() * trading_days)
+    bond_contribution_annual = float((bond_daily * exposure).mean() * trading_days)
+    cash_contribution_annual = float(
+        (cash_weight * cash_daily_ret * exposure + (1.0 - exposure) * cash_daily_ret).mean()
+        * trading_days
+    )
+    equity_sleeve_weight = float(bm_eq_w)
+    bond_sleeve_weight = float(bm_bond_w)
+    cash_sleeve_weight = float(bm_cash_w)
+    equity_sleeve_return = (
+        equity_contribution_annual / equity_sleeve_weight
+        if equity_sleeve_weight > 0
+        else 0.0
+    )
+    bond_sleeve_return = (
+        bond_contribution_annual / bond_sleeve_weight
+        if bond_sleeve_weight > 0
+        else 0.0
+    )
+    cash_sleeve_return = (
+        cash_contribution_annual / cash_sleeve_weight
+        if cash_sleeve_weight > 0
+        else 0.0
+    )
 
     return {
         "annual_return": float(annual_return),
@@ -330,7 +535,6 @@ def calculate_real_backtest(
         "cost_drag_annualised": float(cost_drag_annualised),
         "commission_bps": float(commission_bps),
         "slippage_bps": float(slippage_bps),
-        "cash_weight": float(cash_weight * 100.0),
         "annual_volatility": float(annual_vol),
         "sharpe_ratio": float(sharpe),
         "alpha": float(alpha),
@@ -352,6 +556,35 @@ def calculate_real_backtest(
         "n_stocks": len(available_stock_tickers),
         "n_bonds": len(available_bond_tickers),
         "bonds_included": bonds_included,
+        "cash_weight": float(effective_cash_weight * 100.0),
+        "dynamic_regime_applied": bool(use_dynamic_regime),
+        "regime_risk_off_pct": round(regime_risk_off_pct, 1),
+        "benchmark_label": bm_label,
+        "benchmark_annual_return": bm_annual_return,
+        "benchmark_annual_volatility": bm_annual_vol,
+        "benchmark_sharpe": bm_sharpe,
+        "benchmark_max_drawdown": bm_max_drawdown,
+        "beat_benchmark": bool(annual_return >= bm_annual_return),
+        "benchmark_outperformance": float(annual_return - bm_annual_return),
+        "benchmark_weights": {
+            "equity": round(bm_eq_w, 4),
+            "bond": round(bm_bond_w, 4),
+            "cash": round(bm_cash_w, 4),
+        },
+        "equity_contribution_annual": equity_contribution_annual,
+        "bond_contribution_annual": bond_contribution_annual,
+        "cash_contribution_annual": cash_contribution_annual,
+        "equity_sleeve_weight": equity_sleeve_weight,
+        "bond_sleeve_weight": bond_sleeve_weight,
+        "cash_sleeve_weight": cash_sleeve_weight,
+        "equity_sleeve_return": equity_sleeve_return,
+        "bond_sleeve_return": bond_sleeve_return,
+        "cash_sleeve_return": cash_sleeve_return,
+        "daily_returns": port_daily_return,
+        "daily_benchmark_returns": bm_daily_return,
+        "daily_spy_returns": spy_returns,
+        "cumulative_benchmark": bm_cumulative,
+        "benchmark_drawdown_series": bm_drawdown,
     }
 
 
@@ -359,26 +592,63 @@ def serialize_backtest_for_api(bt: Dict) -> Dict:
     """Convert pandas Series fields in a backtest dict into JSON-serializable lists."""
     cum_port = bt.get("cumulative_portfolio")
     cum_spy = bt.get("cumulative_spy")
+    cum_bm = bt.get("cumulative_benchmark")
     dd_port = bt.get("drawdown_series")
     dd_spy = bt.get("spy_drawdown_series")
+    dd_bm = bt.get("benchmark_drawdown_series")
 
-    dates = [str(d.date()) for d in cum_port.index] if isinstance(cum_port, pd.Series) and not cum_port.empty else []
+    dates = (
+        [str(d.date()) for d in cum_port.index]
+        if isinstance(cum_port, pd.Series) and not cum_port.empty
+        else []
+    )
     portfolio_curve = [round(float(v), 6) for v in cum_port.values] if dates else []
-    spy_curve = [round(float(cum_spy.get(d, 1.0)), 6) for d in cum_port.index] if dates and isinstance(cum_spy, pd.Series) else []
-    portfolio_drawdown = [round(float(v), 6) for v in dd_port.values] if isinstance(dd_port, pd.Series) and not dd_port.empty else []
-    spy_drawdown = [round(float(dd_spy.get(d, 0.0)), 6) for d in cum_port.index] if dates and isinstance(dd_spy, pd.Series) else []
+    spy_curve = (
+        [round(float(cum_spy.get(d, 1.0)), 6) for d in cum_port.index]
+        if dates and isinstance(cum_spy, pd.Series)
+        else []
+    )
+    bm_curve = (
+        [round(float(cum_bm.get(d, 1.0)), 6) for d in cum_port.index]
+        if dates and isinstance(cum_bm, pd.Series) and not cum_bm.empty
+        else []
+    )
+    portfolio_drawdown = (
+        [round(float(v), 6) for v in dd_port.values]
+        if isinstance(dd_port, pd.Series) and not dd_port.empty
+        else []
+    )
+    spy_drawdown = (
+        [round(float(dd_spy.get(d, 0.0)), 6) for d in cum_port.index]
+        if dates and isinstance(dd_spy, pd.Series)
+        else []
+    )
+    bm_drawdown = (
+        [round(float(dd_bm.get(d, 0.0)), 6) for d in cum_port.index]
+        if dates and isinstance(dd_bm, pd.Series) and not dd_bm.empty
+        else []
+    )
 
-    scalar_payload = {
-        k: v
-        for k, v in bt.items()
-        if k not in {"cumulative_portfolio", "cumulative_spy", "drawdown_series", "spy_drawdown_series"}
+    series_keys = {
+        "cumulative_portfolio",
+        "cumulative_spy",
+        "cumulative_benchmark",
+        "drawdown_series",
+        "spy_drawdown_series",
+        "benchmark_drawdown_series",
+        "daily_returns",
+        "daily_benchmark_returns",
+        "daily_spy_returns",
     }
+    scalar_payload = {k: v for k, v in bt.items() if k not in series_keys}
     scalar_payload["series"] = {
         "dates": dates,
         "portfolio": portfolio_curve,
         "spy": spy_curve,
+        "benchmark": bm_curve,
         "portfolio_drawdown": portfolio_drawdown,
         "spy_drawdown": spy_drawdown,
+        "benchmark_drawdown": bm_drawdown,
     }
     return scalar_payload
 
