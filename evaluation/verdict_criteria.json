@@ -1,0 +1,46 @@
+{
+  "protocol_version": "1.0.0",
+  "window": {
+    "start_date": "2012-01-01",
+    "end_date": "2026-12-04",
+    "rebalance_frequency": "Q",
+    "retrain_frequency": "Y",
+    "expanding_window": true,
+    "purge_rule": "label_end_date < rebalance_date"
+  },
+  "costs": {
+    "trading_cost_bps_per_side": 10.0,
+    "platform_fee_annual_bps": 25.0,
+    "blend_rebalance_bps_per_side": 10.0
+  },
+  "profiles": [
+    { "name": "Conservative", "risk_score": 25, "allocation_etf": "AOK" },
+    { "name": "Moderate",     "risk_score": 50, "allocation_etf": "AOM" },
+    { "name": "Growth",       "risk_score": 61, "allocation_etf": "AOR" },
+    { "name": "Aggressive",   "risk_score": 81, "allocation_etf": "AOA" }
+  ],
+  "sub_periods": [
+    { "label": "2012-2015", "start": "2012-01-01", "end": "2015-12-31" },
+    { "label": "2016-2019", "start": "2016-01-01", "end": "2019-12-31" },
+    { "label": "2020-2022", "start": "2020-01-01", "end": "2022-12-31" },
+    { "label": "2023-2026", "start": "2023-01-01", "end": "2026-12-31" }
+  ],
+  "random_null": {
+    "n_draws": 500,
+    "seed": 20261210
+  },
+  "bootstrap": {
+    "n_resamples": 2000,
+    "block_size_days": 21,
+    "seed": 20261210
+  },
+  "thresholds": {
+    "min_sharpe_bootstrap_prob": 0.80,
+    "min_net_cagr_spread": 0.01,
+    "max_drawdown_tolerance": 0.0,
+    "min_random_null_percentile": 80.0,
+    "min_subperiod_wins": 3,
+    "subperiod_win_metric": "sharpe",
+    "min_newey_west_alpha_tstat": 1.5
+  }
+}
