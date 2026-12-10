@@ -401,6 +401,7 @@ def run_point_in_time_backtest(
             commission_bps=commission_bps,
             slippage_bps=slippage_bps,
             use_dynamic_regime=False,
+            min_periods=2,
         )
         if segment.get("n_periods", 0) == 0:
             logger.warning("PIT segment starting %s produced no returns", rebal.date())

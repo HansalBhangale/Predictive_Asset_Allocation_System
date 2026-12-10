@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { AppShell } from "./components/AppShell";
 import { AuthPage } from "./pages/AuthPage";
 import { BuilderPage } from "./pages/BuilderPage";
+import { PortfoliosPage } from "./pages/PortfoliosPage";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -37,9 +38,7 @@ export default function App() {
             path="/portfolios"
             element={
               <ProtectedRoute>
-                <div className="panel p-8 text-xs text-slate-400">
-                  Saved Portfolios & Rebalance Hub — wiring in Phase 4.
-                </div>
+                <PortfoliosPage />
               </ProtectedRoute>
             }
           />

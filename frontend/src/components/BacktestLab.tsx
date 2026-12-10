@@ -406,9 +406,25 @@ export function BacktestLab({
           </span>
         </div>
         <div className="mt-1 text-[11px] text-slate-400">
-          Model {mode === "pit" ? "(today) " : ""}
-          {modelEquity}% · What-if {equityTarget}% · the rest fills bonds then
-          cash. {mode === "pit" ? "Applies at every quarterly rebalance. " : ""}
+          {mode === "pit" ? (
+            equityTarget === modelEquity ? (
+              <>
+                No override · each rebalance uses its own as-of model/regime equity
+                (today&apos;s model: {modelEquity}%). Move the slider to force a fixed
+                equity weight instead.
+              </>
+            ) : (
+              <>
+                Override · force {equityTarget}% equity at every quarterly rebalance;
+                the rest fills bonds then cash.
+              </>
+            )
+          ) : (
+            <>
+              Model {modelEquity}% · What-if {equityTarget}% · the rest fills bonds
+              then cash.
+            </>
+          )}{" "}
           This changes the tested portfolio only; the saved portfolio is unchanged.
         </div>
       </div>

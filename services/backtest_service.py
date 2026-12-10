@@ -217,6 +217,7 @@ def calculate_real_backtest(
     cash_annual_rate: float = 0.04,
     use_dynamic_regime: bool = False,
     risk_off_exposure: float = 0.75,
+    min_periods: int = 30,
 ) -> Dict:
     """
     Calculate historical performance of a portfolio vs S&P 500 across a common
@@ -392,7 +393,7 @@ def calculate_real_backtest(
     spy_returns = spy_prices.loc[:common_end_ts].pct_change(fill_method=None).dropna()
     common_dates = port_daily_return.index.intersection(spy_returns.index)
 
-    if len(common_dates) < 30:
+    if len(common_dates) < min_periods:
         return _empty_backtest_result(start_date)
 
     port_daily_return = port_daily_return.loc[common_dates]

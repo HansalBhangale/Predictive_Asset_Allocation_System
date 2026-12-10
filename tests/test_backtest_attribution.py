@@ -89,6 +89,29 @@ def test_end_date_truncates_the_window():
     assert bt["n_periods"] < 320
 
 
+def test_min_periods_keeps_short_segments():
+    daily_prices, spy = _prices()
+    short = calculate_real_backtest(
+        _portfolio(),
+        daily_prices,
+        spy,
+        start_date="2024-01-02",
+        end_date="2024-01-16",
+        min_periods=2,
+    )
+    assert short["n_periods"] > 0
+    assert short["end_date"] == "2024-01-16"
+
+    legacy = calculate_real_backtest(
+        _portfolio(),
+        daily_prices,
+        spy,
+        start_date="2024-01-02",
+        end_date="2024-01-16",
+    )
+    assert legacy["n_periods"] == 0
+
+
 def test_equity_target_spends_cash_before_bonds():
     portfolio = {
         "cash_weight": 10.0,

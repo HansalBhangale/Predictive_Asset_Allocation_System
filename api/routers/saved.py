@@ -163,6 +163,7 @@ def calculate_rebalance(
         "locked": False,
         "portfolio_age_days": age_days,
         "days_remaining": 0,
+        "target_allocations": target_allocations,
         **result,
     }
 

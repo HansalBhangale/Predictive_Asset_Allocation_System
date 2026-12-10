@@ -81,3 +81,53 @@ def test_run_returns_empty_without_two_rebalances():
 
     out = run_point_in_time_backtest(50, 100_000, "2024-01-01", reg=FakeRegistry())
     assert out["n_periods"] == 0
+
+
+def test_run_keeps_short_final_segment(monkeypatch):
+    import services.pit_backtest_service as pit
+
+    dates = pd.bdate_range("2024-01-01", "2024-04-10")
+    prices = pd.concat(
+        [
+            pd.DataFrame({
+                "date": dates,
+                "ticker": ticker,
+                "adj_close": 100.0 * (1.0 + drift) ** np.arange(len(dates)),
+            })
+            for ticker, drift in (("AAA", 0.0005), ("BBB", 0.0003))
+        ],
+        ignore_index=True,
+    )
+    spy = pd.DataFrame({
+        "date": dates,
+        "ticker": "SPY",
+        "adj_close": 100.0 * (1.0004 ** np.arange(len(dates))),
+    })
+
+    class FakeRegistry:
+        is_loaded = True
+        daily_prices = prices
+        spy_daily = spy
+
+    def fake_build(**kwargs):
+        return {
+            "cash_weight": 0.0,
+            "equity_weight": 100.0,
+            "bond_weight": 0.0,
+            "allocations": [
+                {"ticker": "AAA", "type": "Equity", "weight_pct": 50.0},
+                {"ticker": "BBB", "type": "Equity", "weight_pct": 50.0},
+            ],
+        }
+
+    monkeypatch.setattr(pit, "build_investor_portfolio_as_of", fake_build)
+
+    out = run_point_in_time_backtest(
+        50, 100_000, "2024-01-02", end_date="2024-04-05", reg=FakeRegistry()
+    )
+
+    expected = int(
+        ((dates > pd.Timestamp("2024-01-02")) & (dates <= pd.Timestamp("2024-04-05"))).sum()
+    )
+    assert out["end_date"] == "2024-04-05"
+    assert out["n_periods"] == expected
