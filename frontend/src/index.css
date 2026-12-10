@@ -1,34 +1,252 @@
 @import "tailwindcss";
 
+:root,
+:root[data-theme="obsidian"] {
+  --bg-canvas: #0a0a09;
+  --bg-surface: #111110;
+  --bg-elevated: #171715;
+  --bg-subtle: #0e0e0d;
+  --border-hairline: #262622;
+  --border-strong: #3a3934;
+  --ink-primary: #f2efe9;
+  --ink-secondary: #a19e95;
+  --ink-muted: #6f6d66;
+  --accent-brass: #c8a96e;
+  --accent-forest: #34a875;
+  --accent-crimson: #d95d5d;
+  --cta-bg: #f2efe9;
+  --cta-hover: #dedad0;
+  --cta-ink: #0a0a09;
+}
+
+:root[data-theme="paper"] {
+  --bg-canvas: #f6f3ec;
+  --bg-surface: #faf8f3;
+  --bg-elevated: #efeae0;
+  --bg-subtle: #f0ece2;
+  --border-hairline: #ddd7ca;
+  --border-strong: #c4bdb0;
+  --ink-primary: #171614;
+  --ink-secondary: #57534a;
+  --ink-muted: #7c776c;
+  --accent-brass: #9a7432;
+  --accent-forest: #143a2b;
+  --accent-crimson: #b53d3d;
+  --cta-bg: #143a2b;
+  --cta-hover: #1c4e3a;
+  --cta-ink: #faf8f3;
+}
+
 @layer base {
-  :root {
-    --bg-canvas: #0b0e14;
-    --bg-surface: #111620;
-    --bg-elevated: #161c28;
-    --border-hairline: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.14);
-  }
-
+  html,
   body {
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-canvas);
-    color: #f1f5f9;
+    color: var(--ink-primary);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
-  .font-mono-num {
-    font-family: "JetBrains Mono", ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
+  ::selection {
+    background: rgba(200, 169, 110, 0.28);
+    color: var(--ink-primary);
   }
 }
 
+.font-serif-display {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-num {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flat architectural hairline panels */
 .panel {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 4px;
 }
 
 .panel-elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-hairline);
-  border-radius: 8px;
+  border-radius: 4px;
+}
+
+/* Replace residual generic blue SaaS accents across the workspace */
+button.bg-blue-600,
+a.bg-blue-600 {
+  background-color: var(--cta-bg) !important;
+  color: var(--cta-ink) !important;
+  border-radius: 3px;
+}
+
+button.bg-blue-600:hover,
+a.bg-blue-600:hover {
+  background-color: var(--cta-hover) !important;
+}
+
+.text-blue-400,
+.text-blue-300,
+.text-blue-500 {
+  color: var(--accent-brass) !important;
+}
+
+.bg-blue-500\/10,
+.bg-blue-600\/10,
+.bg-blue-600\/15 {
+  background-color: color-mix(in srgb, var(--accent-brass) 12%, transparent) !important;
+}
+
+.border-blue-500\/20,
+.border-blue-500\/25 {
+  border-color: color-mix(in srgb, var(--accent-brass) 32%, transparent) !important;
+}
+
+.accent-blue-600 {
+  accent-color: var(--accent-brass);
+}
+
+/* Warm Paper Mode adaptation for legacy dark-only utility classes in interior pages */
+[data-theme="paper"] .text-slate-100,
+[data-theme="paper"] .text-slate-200 {
+  color: #171614 !important;
+}
+
+[data-theme="paper"] .text-slate-300 {
+  color: #3a3730 !important;
+}
+
+[data-theme="paper"] .text-slate-400 {
+  color: #5d594f !important;
+}
+
+[data-theme="paper"] .text-slate-500,
+[data-theme="paper"] .text-slate-600 {
+  color: #7c776c !important;
+}
+
+[data-theme="paper"] .text-emerald-400,
+[data-theme="paper"] .text-emerald-400\/90 {
+  color: #143a2b !important;
+}
+
+[data-theme="paper"] .text-amber-300,
+[data-theme="paper"] .text-amber-400,
+[data-theme="paper"] .text-amber-200\/85 {
+  color: #8a6423 !important;
+}
+
+[data-theme="paper"] .text-rose-400,
+[data-theme="paper"] .text-rose-300 {
+  color: #a63232 !important;
+}
+
+[data-theme="paper"] .bg-\[\#0B0E14\],
+[data-theme="paper"] .bg-\[\#0B0E14\]\/50,
+[data-theme="paper"] .bg-\[\#0B0E14\]\/60,
+[data-theme="paper"] .bg-\[\#0E121B\],
+[data-theme="paper"] .bg-\[\#111620\] {
+  background-color: #f0ece2 !important;
+}
+
+[data-theme="paper"] .border-white\/\[0\.06\],
+[data-theme="paper"] .border-white\/\[0\.08\],
+[data-theme="paper"] .border-white\/\[0\.1\],
+[data-theme="paper"] .border-white\/10 {
+  border-color: #ddd7ca !important;
+}
+
+[data-theme="paper"] .divide-white\/\[0\.05\] > :not(:last-child),
+[data-theme="paper"] .divide-white\/\[0\.06\] > :not(:last-child) {
+  border-color: #e4dfd4 !important;
+}
+
+[data-theme="paper"] .bg-white\/\[0\.02\],
+[data-theme="paper"] .bg-white\/\[0\.04\],
+[data-theme="paper"] .bg-white\/\[0\.05\],
+[data-theme="paper"] .bg-white\/\[0\.06\] {
+  background-color: rgba(23, 22, 20, 0.04) !important;
+}
+
+[data-theme="paper"] .hover\:bg-white\/\[0\.02\]:hover,
+[data-theme="paper"] .hover\:bg-white\/\[0\.06\]:hover,
+[data-theme="paper"] .hover\:bg-white\/\[0\.08\]:hover {
+  background-color: rgba(23, 22, 20, 0.07) !important;
+}
+
+[data-theme="paper"] .hover\:bg-blue-600\/10:hover {
+  background-color: rgba(20, 58, 43, 0.07) !important;
+}
+
+/* Architectural scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+
+
+/* LandingPage Warm Paper mapping */
+[data-theme="paper"] .bg-\[\#0A0A09\],
+[data-theme="paper"] .bg-\[\#0A0A09\]\/95 {
+  background-color: #f6f3ec !important;
+}
+[data-theme="paper"] .bg-\[\#0E0E0D\] {
+  background-color: #efeae0 !important;
+}
+[data-theme="paper"] .bg-\[\#111110\] {
+  background-color: #faf8f3 !important;
+}
+[data-theme="paper"] .border-\[\#262622\],
+[data-theme="paper"] .divide-\[\#262622\] > :not(:last-child) {
+  border-color: #ddd7ca !important;
+}
+[data-theme="paper"] .border-\[\#3A3934\] {
+  border-color: #c4bdb0 !important;
+}
+[data-theme="paper"] .text-\[\#F2EFE9\] {
+  color: #171614 !important;
+}
+[data-theme="paper"] .text-\[\#A19E95\] {
+  color: #57534a !important;
+}
+[data-theme="paper"] .text-\[\#6F6D66\] {
+  color: #7c776c !important;
+}
+[data-theme="paper"] .text-\[\#C8A96E\] {
+  color: #9a7432 !important;
+}
+[data-theme="paper"] .bg-\[\#F2EFE9\] {
+  background-color: #143a2b !important;
+  color: #faf8f3 !important;
+}
+[data-theme="paper"] .bg-\[\#F2EFE9\]:hover {
+  background-color: #1c4e3a !important;
+}
+[data-theme="paper"] .bg-\[\#C8A96E\] {
+  background-color: #9a7432 !important;
+}
+[data-theme="paper"] svg path[stroke="#F2EFE9"] {
+  stroke: #143a2b !important;
+}
+[data-theme="paper"] svg path[stroke="#C8A96E"] {
+  stroke: #9a7432 !important;
+}
+[data-theme="paper"] svg line[stroke="#22221E"] {
+  stroke: #e2ddd2 !important;
 }

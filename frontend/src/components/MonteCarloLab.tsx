@@ -12,7 +12,7 @@ import {
 } from "recharts";
 import { apiFetch, formatUsd } from "../lib/api";
 import type { BacktestResult } from "./BacktestLab";
-
+import { useChartTheme } from "../context/ThemeContext";
 interface TierData {
   assumed_returns: { portfolio: number; benchmark: number; spy: number };
   beat_spy_prob: number;
@@ -51,6 +51,7 @@ export function MonteCarloLab({
   const [mc, setMc] = useState<McResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ct = useChartTheme()
 
   useEffect(() => {
     if (!backtest || backtest.n_periods < 30) return;
@@ -303,23 +304,26 @@ export function MonteCarloLab({
               </h3>
               <div className="flex items-center gap-4 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-0.5 bg-emerald-400 inline-block" /> Portfolio Median
+                  <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.primary }} />{" "}
+                  Portfolio Median
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-0.5 bg-amber-400 inline-block" /> {bmLabel}
+                  <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.brass }} />{" "}
+                  {bmLabel}
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-0.5 bg-slate-400 inline-block" /> S&amp;P 500
+                  <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.muted }} />{" "}
+                  S&amp;P 500
                 </span>
               </div>
             </div>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={fanData}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                  <XAxis dataKey="year" tick={{ fill: "#64748B", fontSize: 10 }} />
+                  <CartesianGrid stroke={ct.grid} vertical={false} />
+                  <XAxis dataKey="year" tick={{ fill: ct.axis, fontSize: 10 }} />
                   <YAxis
-                    tick={{ fill: "#64748B", fontSize: 10 }}
+                    tick={{ fill: ct.axis, fontSize: 10 }}
                     tickFormatter={(v) =>
                       v >= 1_000_000
                         ? `$${(v / 1_000_000).toFixed(1)}M`
@@ -328,10 +332,11 @@ export function MonteCarloLab({
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#111620",
-                      border: "1px solid rgba(255,255,255,0.1)",
-                      borderRadius: "8px",
+                      backgroundColor: ct.tooltipBg,
+                      border: `1px solid ${ct.tooltipBorder}`,
+                      borderRadius: "4px",
                       fontSize: "12px",
+                      color: ct.tooltipText,
                     }}
                     formatter={(val) => [formatUsd(Number(val))]}
                   />
@@ -339,29 +344,29 @@ export function MonteCarloLab({
                     type="monotone"
                     dataKey="p90"
                     name="90th Percentile"
-                    stroke="rgba(16,185,129,0.4)"
-                    fill="rgba(16,185,129,0.12)"
+                    stroke={ct.bandStroke}
+                    fill={ct.bandFill}
                   />
                   <Area
                     type="monotone"
                     dataKey="p50"
                     name="Portfolio Median"
-                    stroke="#10B981"
-                    strokeWidth={2.5}
-                    fill="rgba(16,185,129,0.08)"
+                    stroke={ct.primary}
+                    strokeWidth={2.2}
+                    fill={ct.primaryFill}
                   />
                   <Area
                     type="monotone"
                     dataKey="p10"
                     name="10th Percentile"
-                    stroke="rgba(239,68,68,0.5)"
+                    stroke={ct.floorStroke}
                     fill="transparent"
                   />
                   <Line
                     type="monotone"
                     dataKey="bm"
                     name={`${bmLabel} Median`}
-                    stroke="#F59E0B"
+                    stroke={ct.brass}
                     strokeWidth={1.8}
                     strokeDasharray="5 3"
                     dot={false}
@@ -370,7 +375,7 @@ export function MonteCarloLab({
                     type="monotone"
                     dataKey="spy"
                     name="S&P 500 Median"
-                    stroke="#94A3B8"
+                    stroke={ct.muted}
                     strokeWidth={1.3}
                     strokeDasharray="3 3"
                     dot={false}

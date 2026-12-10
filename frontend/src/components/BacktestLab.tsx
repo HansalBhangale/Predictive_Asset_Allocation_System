@@ -10,7 +10,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { apiFetch } from "../lib/api";
-
+import { useChartTheme } from "../context/ThemeContext";
 export interface BacktestResult {
   annual_return: number;
   annual_volatility: number;
@@ -87,6 +87,7 @@ export function BacktestLab({
     cachedResult?.mode === "static" ? "static" : "pit"
   );
   const [error, setError] = useState<string | null>(null);
+  const ct = useChartTheme();
   const modelEquity = Math.round(
     Number((portfolio as { equity_weight?: number }).equity_weight ?? 50)
   );
@@ -589,30 +590,34 @@ export function BacktestLab({
           </h3>
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-0.5 bg-blue-500 inline-block" /> Portfolio
+              <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.primary }} />{" "}
+              Portfolio
             </span>
             {hasBm && (
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-0.5 bg-amber-400 inline-block" /> {bmLabel}
+                <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.brass }} />{" "}
+                {bmLabel}
               </span>
             )}
             <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-0.5 bg-slate-400 inline-block" /> S&amp;P 500 (100% equity)
+              <span className="w-2.5 h-0.5 inline-block" style={{ backgroundColor: ct.muted }} />{" "}
+              S&amp;P 500
             </span>
           </div>
         </div>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
-              <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-              <XAxis dataKey="date" tick={{ fill: "#64748B", fontSize: 10 }} minTickGap={40} />
-              <YAxis tick={{ fill: "#64748B", fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
+              <CartesianGrid stroke={ct.grid} vertical={false} />
+              <XAxis dataKey="date" tick={{ fill: ct.axis, fontSize: 10 }} minTickGap={40} />
+              <YAxis tick={{ fill: ct.axis, fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#111620",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: "8px",
+                  backgroundColor: ct.tooltipBg,
+                  border: `1px solid ${ct.tooltipBorder}`,
+                  borderRadius: "4px",
                   fontSize: "12px",
+                  color: ct.tooltipText,
                 }}
                 formatter={(val) => [`${val}%`]}
               />
@@ -620,16 +625,16 @@ export function BacktestLab({
                 type="monotone"
                 dataKey="portfolio"
                 name="Portfolio"
-                stroke="#2563EB"
+                stroke={ct.primary}
                 strokeWidth={2}
-                fill="rgba(37, 99, 235, 0.12)"
+                fill={ct.primaryFill}
               />
               {hasBm && (
                 <Area
                   type="monotone"
                   dataKey="benchmark"
                   name={bmLabel}
-                  stroke="#F59E0B"
+                  stroke={ct.brass}
                   strokeWidth={1.6}
                   strokeDasharray="5 3"
                   fill="transparent"
@@ -638,9 +643,9 @@ export function BacktestLab({
               <Area
                 type="monotone"
                 dataKey="spy"
-                name="S&P 500 (100% equity)"
-                stroke="#94A3B8"
-                strokeWidth={1.4}
+                name="S&P 500"
+                stroke={ct.muted}
+                strokeWidth={1.3}
                 strokeDasharray="3 3"
                 fill="transparent"
               />
@@ -657,15 +662,16 @@ export function BacktestLab({
         <div className="h-44">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
-              <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-              <XAxis dataKey="date" tick={{ fill: "#64748B", fontSize: 10 }} minTickGap={40} />
-              <YAxis tick={{ fill: "#64748B", fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
+              <CartesianGrid stroke={ct.grid} vertical={false} />
+              <XAxis dataKey="date" tick={{ fill: ct.axis, fontSize: 10 }} minTickGap={40} />
+              <YAxis tick={{ fill: ct.axis, fontSize: 10 }} tickFormatter={(v) => `${v}%`} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#111620",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  borderRadius: "8px",
+                  backgroundColor: ct.tooltipBg,
+                  border: `1px solid ${ct.tooltipBorder}`,
+                  borderRadius: "4px",
                   fontSize: "12px",
+                  color: ct.tooltipText,
                 }}
                 formatter={(val) => [`${val}%`]}
               />
@@ -673,15 +679,15 @@ export function BacktestLab({
                 type="monotone"
                 dataKey="portDD"
                 name="Portfolio DD"
-                stroke="#EF4444"
+                stroke={ct.danger}
                 strokeWidth={1.5}
-                fill="rgba(239, 68, 68, 0.14)"
+                fill={ct.dangerFill}
               />
               <Area
                 type="monotone"
                 dataKey="spyDD"
                 name="S&P 500 DD"
-                stroke="#64748B"
+                stroke={ct.muted}
                 strokeWidth={1.2}
                 strokeDasharray="3 3"
                 fill="transparent"
@@ -690,7 +696,6 @@ export function BacktestLab({
           </ResponsiveContainer>
         </div>
       </div>
-
       {/* Metrics Comparison Table */}
       <div className="panel overflow-hidden">
         <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
