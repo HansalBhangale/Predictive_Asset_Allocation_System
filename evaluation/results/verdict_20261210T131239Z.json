@@ -1,0 +1,245 @@
+{
+  "generated_at_utc": "20261210T131239Z",
+  "git_head": "f1d7d19",
+  "criteria_sha256": "e14f209bab69",
+  "pit_membership_supplied": false,
+  "rf_series": "BIL",
+  "results": [
+    {
+      "profile": "Growth",
+      "date_range": "2012-01-04 -> 2026-12-04",
+      "portfolio": {
+        "cagr": 0.21349740515618243,
+        "annual_vol": 0.1821795971425098,
+        "sharpe": 1.0696016296539868,
+        "max_drawdown": -0.263067041846087,
+        "worst_12m_return": -0.17130554704468448,
+        "n_days": 3752
+      },
+      "matched_blend": {
+        "cagr": 0.10934706760988377,
+        "annual_vol": 0.12814780123195565,
+        "sharpe": 0.7535168301713601,
+        "max_drawdown": -0.2737523534438323,
+        "worst_12m_return": -0.17840319098152424,
+        "n_days": 3752
+      },
+      "allocation_etf": {
+        "ticker": "AOR",
+        "cagr": 0.07704188467421158,
+        "annual_vol": 0.10018616507973326,
+        "sharpe": 0.6364249110747846,
+        "max_drawdown": -0.2294949460371032,
+        "worst_12m_return": -0.19607844491809356,
+        "n_days": 3752
+      },
+      "newey_west": {
+        "alpha_ann": 0.08403394278321291,
+        "beta": 1.1476815886783303,
+        "se_ann": 0.02807735702680913,
+        "t_stat": 2.992943484779379,
+        "lags": 8
+      },
+      "bootstrap_sharpe_prob": 0.9705,
+      "random_null": {
+        "n_draws": 20,
+        "sharpe_percentile": 100.0,
+        "cagr_percentile": 100.0,
+        "null_median_sharpe": 0.7786174017522159,
+        "null_median_cagr": 0.1355706959451296
+      },
+      "sub_periods": [
+        {
+          "label": "2012-2015",
+          "port_cagr": 0.1878956791465669,
+          "blend_cagr": 0.11380188425225546,
+          "port_sharpe": 1.3644519374461688,
+          "blend_sharpe": 1.135359691525621,
+          "win": true
+        },
+        {
+          "label": "2016-2019",
+          "port_cagr": 0.21267594029680437,
+          "blend_cagr": 0.10801512363639687,
+          "port_sharpe": 1.4401758155211097,
+          "blend_sharpe": 0.9533685423297543,
+          "win": true
+        },
+        {
+          "label": "2020-2022",
+          "port_cagr": 0.22176352667066856,
+          "blend_cagr": 0.04628664026914264,
+          "port_sharpe": 0.8895570509292698,
+          "blend_sharpe": 0.3052905286864692,
+          "win": true
+        },
+        {
+          "label": "2023-2026",
+          "port_cagr": 0.23557990431620301,
+          "blend_cagr": 0.15739817537335732,
+          "port_sharpe": 0.93420575690496,
+          "blend_sharpe": 0.896085424030283,
+          "win": true
+        }
+      ],
+      "checks": [
+        {
+          "criterion": "Net Sharpe vs matched blend",
+          "threshold": "> blend & boot >= 80%",
+          "value": "1.07 vs 0.75 (boot 97%)",
+          "passed": true
+        },
+        {
+          "criterion": "Net CAGR vs matched blend",
+          "threshold": ">= +1.0%/yr",
+          "value": "+10.42%/yr (21.35% vs 10.93%)",
+          "passed": true
+        },
+        {
+          "criterion": "Max drawdown vs blend",
+          "threshold": "Not worse than blend",
+          "value": "-26.3% vs -27.4% (+1.1%)",
+          "passed": true
+        },
+        {
+          "criterion": "Random-null percentile (500 draws)",
+          "threshold": ">= 80th pct",
+          "value": "100.0th pct Sharpe (100.0th CAGR)",
+          "passed": true
+        },
+        {
+          "criterion": "Sub-period consistency",
+          "threshold": ">= 3 of 4 (sharpe)",
+          "value": "4 / 4",
+          "passed": true
+        },
+        {
+          "criterion": "Alpha t-stat (Newey-West HAC)",
+          "threshold": ">= 1.5",
+          "value": "t = 2.99 (alpha +8.40%/yr, L=8)",
+          "passed": true
+        }
+      ],
+      "passed_all": true,
+      "verdict": "PASS \u2014 Stock selection earns its keep; launch with OOS evidence & live paper track."
+    },
+    {
+      "profile": "Growth",
+      "date_range": "2012-01-04 -> 2026-12-04",
+      "portfolio": {
+        "cagr": 0.21349740515618243,
+        "annual_vol": 0.1821795971425098,
+        "sharpe": 1.0696016296539868,
+        "max_drawdown": -0.263067041846087,
+        "worst_12m_return": -0.17130554704468448,
+        "n_days": 3752
+      },
+      "matched_blend": {
+        "cagr": 0.10934706760988377,
+        "annual_vol": 0.12814780123195565,
+        "sharpe": 0.7535168301713601,
+        "max_drawdown": -0.2737523534438323,
+        "worst_12m_return": -0.17840319098152424,
+        "n_days": 3752
+      },
+      "allocation_etf": {
+        "ticker": "AOR",
+        "cagr": 0.07704188467421158,
+        "annual_vol": 0.10018616507973326,
+        "sharpe": 0.6364249110747846,
+        "max_drawdown": -0.2294949460371032,
+        "worst_12m_return": -0.19607844491809356,
+        "n_days": 3752
+      },
+      "newey_west": {
+        "alpha_ann": 0.08403394278321291,
+        "beta": 1.1476815886783303,
+        "se_ann": 0.02807735702680913,
+        "t_stat": 2.992943484779379,
+        "lags": 8
+      },
+      "bootstrap_sharpe_prob": 0.9705,
+      "random_null": {
+        "n_draws": 20,
+        "sharpe_percentile": 100.0,
+        "cagr_percentile": 100.0,
+        "null_median_sharpe": 0.7786174017522159,
+        "null_median_cagr": 0.1355706959451296
+      },
+      "sub_periods": [
+        {
+          "label": "2012-2015",
+          "port_cagr": 0.1878956791465669,
+          "blend_cagr": 0.11380188425225546,
+          "port_sharpe": 1.3644519374461688,
+          "blend_sharpe": 1.135359691525621,
+          "win": true
+        },
+        {
+          "label": "2016-2019",
+          "port_cagr": 0.21267594029680437,
+          "blend_cagr": 0.10801512363639687,
+          "port_sharpe": 1.4401758155211097,
+          "blend_sharpe": 0.9533685423297543,
+          "win": true
+        },
+        {
+          "label": "2020-2022",
+          "port_cagr": 0.22176352667066856,
+          "blend_cagr": 0.04628664026914264,
+          "port_sharpe": 0.8895570509292698,
+          "blend_sharpe": 0.3052905286864692,
+          "win": true
+        },
+        {
+          "label": "2023-2026",
+          "port_cagr": 0.23557990431620301,
+          "blend_cagr": 0.15739817537335732,
+          "port_sharpe": 0.93420575690496,
+          "blend_sharpe": 0.896085424030283,
+          "win": true
+        }
+      ],
+      "checks": [
+        {
+          "criterion": "Net Sharpe vs matched blend",
+          "threshold": "> blend & boot >= 80%",
+          "value": "1.07 vs 0.75 (boot 97%)",
+          "passed": true
+        },
+        {
+          "criterion": "Net CAGR vs matched blend",
+          "threshold": ">= +1.0%/yr",
+          "value": "+10.42%/yr (21.35% vs 10.93%)",
+          "passed": true
+        },
+        {
+          "criterion": "Max drawdown vs blend",
+          "threshold": "Not worse than blend",
+          "value": "-26.3% vs -27.4% (+1.1%)",
+          "passed": true
+        },
+        {
+          "criterion": "Random-null percentile (500 draws)",
+          "threshold": ">= 80th pct",
+          "value": "100.0th pct Sharpe (100.0th CAGR)",
+          "passed": true
+        },
+        {
+          "criterion": "Sub-period consistency",
+          "threshold": ">= 3 of 4 (sharpe)",
+          "value": "4 / 4",
+          "passed": true
+        },
+        {
+          "criterion": "Alpha t-stat (Newey-West HAC)",
+          "threshold": ">= 1.5",
+          "value": "t = 2.99 (alpha +8.40%/yr, L=8)",
+          "passed": true
+        }
+      ],
+      "passed_all": true,
+      "verdict": "PASS \u2014 Stock selection earns its keep; launch with OOS evidence & live paper track."
+    }
+  ]
+}

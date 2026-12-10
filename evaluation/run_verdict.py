@@ -3,8 +3,8 @@ Pre-Registered Out-of-Sample Walk-Forward Verdict Runner (2012-2026).
 
 Usage:
     python -m evaluation.run_verdict
-    python -m evaluation.run_verdict --pit-membership-csv path/to/sp500_historical.csv
-    python -m evaluation.run_verdict --profiles Growth Aggressive --null-draws 500
+    python -m evaluation.run_verdict --pit-membership-csv data/sp500_pit_membership.csv
+    python -m evaluation.run_verdict --pit-membership-csv data/sp500_pit_membership.csv --profiles Growth --null-draws 50 --workers 4
 """
 
 from __future__ import annotations
@@ -13,8 +13,10 @@ import argparse
 import json
 import logging
 import os
+import pickle
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +40,7 @@ from evaluation.verdict_stats import (
     format_verdict_report,
     hash_json_file,
 )
-from services.data_registry import DataRegistry, registry
+from services.data_registry import registry
 from services.pit_backtest_service import latest_as_of, rebalance_dates
 
 logging.basicConfig(
@@ -132,7 +134,11 @@ def build_price_matrix(
 
     if not spy_daily.empty:
         s = spy_daily.copy()
-        col = "adj_close" if "adj_close" in s.columns else ("Adj Close" if "Adj Close" in s.columns else "Close")
+        col = (
+            "adj_close"
+            if "adj_close" in s.columns
+            else ("Adj Close" if "Adj Close" in s.columns else "Close")
+        )
         s_df = pd.DataFrame({
             "date": pd.to_datetime(s["date"]).dt.normalize(),
             "ticker": "SPY",
@@ -159,7 +165,10 @@ def build_price_matrix(
             if cand.exists():
                 raw = pd.read_csv(cand)
                 d_col = "date" if "date" in raw.columns else ("Date" if "Date" in raw.columns else None)
-                p_col = next((c for c in ("adj_close", "Adj Close", "close", "Close") if c in raw.columns), None)
+                p_col = next(
+                    (c for c in ("adj_close", "Adj Close", "close", "Close") if c in raw.columns),
+                    None,
+                )
                 if d_col and p_col:
                     found_df = pd.DataFrame({
                         "date": pd.to_datetime(raw[d_col]).dt.normalize(),
@@ -221,7 +230,6 @@ def simulate_quarterly_drifted_returns(
         if len(seg_dates) == 0:
             continue
 
-        # Normalize target weights to sum to 1.0
         clean_target = {k: float(v) for k, v in target_w.items() if float(v) > 1e-8}
         tot = sum(clean_target.values())
         if tot <= 0:
@@ -230,7 +238,6 @@ def simulate_quarterly_drifted_returns(
             clean_target = {k: v / tot for k, v in clean_target.items()}
 
         if drifted_weights is None:
-            # Initial entry cost (one-way into target weights)
             turnover_cost = sum(clean_target.values()) * (bps_per_side / 10_000.0)
         else:
             turnover_cost = compute_turnover_cost(
@@ -244,7 +251,6 @@ def simulate_quarterly_drifted_returns(
         seg_rets = np.empty(len(seg_dates), dtype=float)
         rf_seg = rf_daily.reindex(seg_dates).fillna(0.0).to_numpy(dtype=float)
 
-        # Pre-slice return matrix for the active tickers
         ret_mat = np.zeros((len(seg_dates), len(tickers)), dtype=float)
         for j, t in enumerate(tickers):
             if t == "CASH":
@@ -300,7 +306,6 @@ def prepare_technical_training_table(
     if spy_px is None:
         raise ValueError("SPY prices missing from price matrix; cannot compute technical targets.")
 
-    # Map each unique obs_date to its forward +252 trading day index
     unique_dates = sorted(df["obs_date"].unique())
     date_to_fwd: Dict[pd.Timestamp, Tuple[pd.Timestamp, pd.Timestamp, float]] = {}
     for dt in unique_dates:
@@ -318,7 +323,6 @@ def prepare_technical_training_table(
     valid_dates = set(date_to_fwd.keys())
     df = df[df["obs_date"].isin(valid_dates)].copy()
 
-    # Compute forward 252-day stock return for valid rows
     t0_list = [date_to_fwd[d][0] for d in df["obs_date"]]
     t1_list = [date_to_fwd[d][1] for d in df["obs_date"]]
     spy_r_arr = np.array([date_to_fwd[d][2] for d in df["obs_date"]], dtype=float)
@@ -346,7 +350,7 @@ def prepare_technical_training_table(
     df["excess_return_1y"] = excess_r
     df = df.dropna(subset=["excess_return_1y"]).copy()
     df["target_rank"] = df.groupby("obs_date")["excess_return_1y"].rank(pct=True)
-    return df
+    return df.reset_index(drop=True)
 
 
 def prepare_fundamental_training_table(fund_df: pd.DataFrame) -> pd.DataFrame:
@@ -367,16 +371,17 @@ def prepare_fundamental_training_table(fund_df: pd.DataFrame) -> pd.DataFrame:
     df["ticker"] = df["ticker"].astype(str).str.upper()
     df["label_end_date"] = df["obs_date"] + pd.Timedelta(days=365)
 
+    if "excess_return_1y" in df.columns:
+        df["excess_return_1y"] = pd.to_numeric(df["excess_return_1y"], errors="coerce")
+
     if "excess_return_1y_rank" in df.columns:
         df["target_rank"] = pd.to_numeric(df["excess_return_1y_rank"], errors="coerce")
     elif "excess_return_1y" in df.columns:
-        ex = pd.to_numeric(df["excess_return_1y"], errors="coerce")
-        df["excess_return_1y"] = ex
         df["target_rank"] = df.groupby("quarter_end")["excess_return_1y"].rank(pct=True)
     else:
         raise ValueError("Fundamental dataset lacks 'excess_return_1y_rank' or 'excess_return_1y'.")
 
-    return df.dropna(subset=["target_rank"]).copy()
+    return df.dropna(subset=["target_rank"]).reset_index(drop=True)
 
 
 def fit_purged_lgbm(
@@ -400,7 +405,6 @@ def fit_purged_lgbm(
     X = sub[usable_cols].apply(pd.to_numeric, errors="coerce")
     y = sub["target_rank"].to_numpy(dtype=float)
 
-    # Train-only winsorization (1% / 99%) + median imputation
     q_low = X.quantile(0.01)
     q_high = X.quantile(0.99)
     X_clipped = X.clip(lower=q_low, upper=q_high, axis=1)
@@ -441,27 +445,40 @@ def score_snapshot(
 
     raw_preds = model.predict(X_imp)
     s = pd.Series(raw_preds, index=latest_df["ticker"].astype(str).str.upper())
-    # Cross-sectional percentile rank on [0, 100] scale
     pct_scores = s.rank(pct=True) * 100.0
     return {str(t): float(v) for t, v in pct_scores.items()}
 
 
 # ---------------------------------------------------------------------------
-# Worker for 500-Draw Random Null Portfolios
+# Worker for 500-Draw Random Null Portfolios (Windows-safe shared pickle)
 # ---------------------------------------------------------------------------
+
+
+_WORKER_STATE: Dict = {}
+
+
+def _init_null_worker(state_path: str) -> None:
+    global _WORKER_STATE
+    with open(state_path, "rb") as fh:
+        _WORKER_STATE = pickle.load(fh)
 
 
 def _evaluate_null_batch(
     batch_seeds: List[int],
-    quarter_contexts: List[Dict],
     risk_score: float,
-    returns_wide: pd.DataFrame,
-    rf_daily: pd.Series,
     bps_per_side: float,
     annual_fee_bps: float,
 ) -> List[Tuple[float, float]]:
     """Run a batch of random-null portfolio simulations across all quarters."""
     from evaluation.verdict_stats import summarize_returns
+
+    quarter_contexts = _WORKER_STATE["null_contexts"]
+    returns_wide = _WORKER_STATE["returns_wide"]
+    rf_daily = _WORKER_STATE["rf_daily"]
+    prices_all = _WORKER_STATE["prices_all"]
+    spy_all = _WORKER_STATE["spy_all"]
+    fund_all = _WORKER_STATE["fund_all"]
+    bond_scores = _WORKER_STATE["bond_scores"]
 
     out: List[Tuple[float, float]] = []
     for seed in batch_seeds:
@@ -489,12 +506,12 @@ def _evaluate_null_batch(
                 stock_risk_df=ctx["stock_risk"],
                 investor_risk_score=risk_score,
                 capital=100_000.0,
-                fundamental_df=ctx["fund_hist"],
-                daily_prices=ctx["prices_hist"],
-                spy_daily=ctx["spy_hist"],
+                fundamental_df=fund_all.iloc[: ctx["fund_end_idx"]],
+                daily_prices=prices_all.iloc[: ctx["prices_end_idx"]],
+                spy_daily=spy_all.iloc[: ctx["spy_end_idx"]],
                 max_stocks=10,
                 as_of_date=ctx["as_of_str"],
-                bond_scores=ctx["bond_scores"],
+                bond_scores=bond_scores,
                 equity_exposure=ctx["equity_exposure"],
             )
             if "error" in port:
@@ -534,6 +551,8 @@ def run_verdict(
     null_draws_override: Optional[int] = None,
     workers: int = 1,
 ) -> Dict:
+    global _WORKER_STATE
+
     criteria = json.loads(criteria_path.read_text(encoding="utf-8"))
     win = criteria["window"]
     costs = criteria["costs"]
@@ -564,7 +583,6 @@ def run_verdict(
     )
     returns_wide = prices_wide.pct_change(fill_method=None).fillna(0.0)
 
-    # Risk-free daily series: BIL -> SHY -> 4.0% fallback
     if "BIL" in returns_wide.columns and (prices_wide["BIL"].notna().sum() > 250):
         rf_daily = returns_wide["BIL"].copy()
         rf_ticker = "BIL"
@@ -580,31 +598,76 @@ def run_verdict(
     fund_train_table = prepare_fundamental_training_table(registry.fund_df)
     tech_train_table = prepare_technical_training_table(registry.tech_df, prices_wide)
 
-    # Quarterly rebalance calendar
+    # Filter training rows strictly to active PIT S&P 500 constituents and re-rank targets
+    if pit_snapshots is not None:
+        def _filter_pit_rows(df: pd.DataFrame, rerank_col: str) -> pd.DataFrame:
+            keep = np.zeros(len(df), dtype=bool)
+            for dt, grp_idx in df.groupby("obs_date").groups.items():
+                members = active_universe_as_of(pit_snapshots, pd.Timestamp(dt))
+                if members:
+                    keep[grp_idx] = df.loc[grp_idx, "ticker"].isin(members).to_numpy()
+            filtered = df.loc[keep].copy()
+            if "excess_return_1y" in filtered.columns and rerank_col in filtered.columns:
+                filtered["target_rank"] = (
+                    filtered.groupby(rerank_col)["excess_return_1y"].rank(pct=True)
+                )
+            return filtered.dropna(subset=["target_rank"]).reset_index(drop=True)
+
+        f_before, t_before = len(fund_train_table), len(tech_train_table)
+        fund_train_table = _filter_pit_rows(fund_train_table, rerank_col="quarter_end")
+        tech_train_table = _filter_pit_rows(tech_train_table, rerank_col="obs_date")
+        logger.info(
+            "PIT-filtered training tables: fund %d -> %d rows, tech %d -> %d rows",
+            f_before,
+            len(fund_train_table),
+            t_before,
+            len(tech_train_table),
+        )
+
     rebals = rebalance_dates(registry.daily_prices, start_date, end_date)
     all_trading_days = prices_wide.index[
         (prices_wide.index >= pd.Timestamp(start_date))
         & (prices_wide.index <= pd.Timestamp(end_date))
     ]
     last_day = all_trading_days.max()
-    logger.info("Walk-forward window: %s -> %s (%d quarterly rebalances)", start_date, last_day.date(), len(rebals))
+    logger.info(
+        "Walk-forward window: %s -> %s (%d quarterly rebalances)",
+        start_date,
+        last_day.date(),
+        len(rebals),
+    )
 
-    # Precompute yearly retrained models & point-in-time quarter contexts once across all profiles
     yearly_models: Dict[int, Tuple[Optional[Tuple], Optional[Tuple]]] = {}
     quarter_contexts: List[Dict] = []
 
     daily_prices_norm = registry.daily_prices.copy()
-    daily_prices_norm["date"] = pd.to_datetime(daily_prices_norm["date"]).dt.normalize()
+    daily_prices_norm["date"] = pd.to_datetime(daily_prices_norm["date"], errors="coerce").dt.normalize()
     daily_prices_norm["ticker"] = daily_prices_norm["ticker"].astype(str).str.upper()
+    daily_prices_norm = daily_prices_norm.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+    prices_dates_idx = daily_prices_norm["date"].to_numpy()
 
     spy_norm = registry.spy_daily.copy()
-    spy_norm["date"] = pd.to_datetime(spy_norm["date"]).dt.normalize()
+    spy_norm["date"] = pd.to_datetime(spy_norm["date"], errors="coerce").dt.normalize()
+    spy_norm = spy_norm.dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+    spy_dates_idx = spy_norm["date"].to_numpy()
 
-    bond_scores_static = load_bond_scores(registry.base_path)
     fund_date_col = next(
         (c for c in ("available_date", "filing_date", "quarter_end") if c in registry.fund_df.columns),
         "quarter_end",
     )
+    fund_norm = registry.fund_df.copy()
+    fund_norm["_pit_dt"] = pd.to_datetime(fund_norm[fund_date_col], errors="coerce").dt.normalize()
+    fund_norm = fund_norm.dropna(subset=["_pit_dt"]).sort_values("_pit_dt").reset_index(drop=True)
+    fund_dates_idx = fund_norm["_pit_dt"].to_numpy()
+    fund_norm = fund_norm.drop(columns=["_pit_dt"])
+
+    tech_norm = registry.tech_df.copy()
+    tech_norm["_pit_dt"] = pd.to_datetime(tech_norm["quarter_end"], errors="coerce").dt.normalize()
+    tech_norm = tech_norm.dropna(subset=["_pit_dt"]).sort_values("_pit_dt").reset_index(drop=True)
+    tech_dates_idx = tech_norm["_pit_dt"].to_numpy()
+    tech_norm = tech_norm.drop(columns=["_pit_dt"])
+
+    bond_scores_static = load_bond_scores(registry.base_path)
 
     for idx, rebal in enumerate(rebals):
         seg_end = rebals[idx + 1] if idx + 1 < len(rebals) else last_day
@@ -620,24 +683,30 @@ def run_verdict(
             yearly_models[yr] = (f_bundle, t_bundle)
 
         f_bundle, t_bundle = yearly_models[yr]
+        rebal_np = np.datetime64(rebal)
 
-        # Slice point-in-time history as of `rebal`
-        fund_dates = pd.to_datetime(registry.fund_df[fund_date_col], errors="coerce")
-        fund_hist = registry.fund_df.loc[fund_dates <= rebal].copy()
+        fund_end_idx = int(np.searchsorted(fund_dates_idx, rebal_np, side="right"))
+        tech_end_idx = int(np.searchsorted(tech_dates_idx, rebal_np, side="right"))
+        prices_end_idx = int(np.searchsorted(prices_dates_idx, rebal_np, side="right"))
+        spy_end_idx = int(np.searchsorted(spy_dates_idx, rebal_np, side="right"))
+
+        fund_hist = fund_norm.iloc[:fund_end_idx]
+        tech_hist = tech_norm.iloc[:tech_end_idx]
+        prices_hist = daily_prices_norm.iloc[:prices_end_idx]
+        spy_hist = spy_norm.iloc[:spy_end_idx]
+
         fund_latest = latest_as_of(fund_hist, str(rebal.date()), fund_date_col)
-
-        tech_dates = pd.to_datetime(registry.tech_df["quarter_end"], errors="coerce")
-        tech_hist = registry.tech_df.loc[tech_dates <= rebal].copy()
         tech_latest = latest_as_of(tech_hist, str(rebal.date()), "quarter_end")
 
-        # Apply optional PIT S&P 500 constituency filter
         pit_members = active_universe_as_of(pit_snapshots, rebal)
         if pit_members is not None:
-            fund_latest = fund_latest[fund_latest["ticker"].str.upper().isin(pit_members)]
-            tech_latest = tech_latest[tech_latest["ticker"].str.upper().isin(pit_members)]
-
-        prices_hist = daily_prices_norm[daily_prices_norm["date"] <= rebal]
-        spy_hist = spy_norm[spy_norm["date"] <= rebal]
+            fund_latest = fund_latest[fund_latest["ticker"].astype(str).str.upper().isin(pit_members)]
+            tech_latest = tech_latest[tech_latest["ticker"].astype(str).str.upper().isin(pit_members)]
+            prices_for_risk = prices_hist[prices_hist["ticker"].isin(pit_members)]
+            fund_for_risk = fund_hist[fund_hist["ticker"].astype(str).str.upper().isin(pit_members)]
+        else:
+            prices_for_risk = prices_hist
+            fund_for_risk = fund_hist
 
         regime = detect_market_regime(spy_hist)
         f_scores = score_snapshot(fund_latest, f_bundle, registry.fund_features)
@@ -651,7 +720,7 @@ def run_verdict(
             tech_weight=float(regime["tech_weight"]),
             sentiment_weight=0.0,
         )
-        stock_risk = compute_stock_risk_scores(prices_hist, spy_hist, fund_hist)
+        stock_risk = compute_stock_risk_scores(prices_for_risk, spy_hist, fund_for_risk)
         eligible_tickers = (
             sorted(comp_df["ticker"].astype(str).str.upper().unique().tolist())
             if comp_df is not None and not comp_df.empty
@@ -664,140 +733,149 @@ def run_verdict(
             "as_of_str": str(rebal.date()),
             "comp_df": comp_df,
             "stock_risk": stock_risk,
-            "fund_hist": fund_hist,
-            "prices_hist": prices_hist,
-            "spy_hist": spy_hist,
-            "bond_scores": bond_scores_static,
+            "fund_end_idx": fund_end_idx,
+            "prices_end_idx": prices_end_idx,
+            "spy_end_idx": spy_end_idx,
             "equity_exposure": float(regime["equity_exposure"]),
             "tickers": eligible_tickers,
         })
 
-    # Evaluate each risk profile
+    null_contexts = [
+        {k: v for k, v in ctx.items() if k != "comp_df"}
+        for ctx in quarter_contexts
+    ]
+    shared_state = {
+        "null_contexts": null_contexts,
+        "returns_wide": returns_wide,
+        "rf_daily": rf_daily,
+        "prices_all": daily_prices_norm,
+        "spy_all": spy_norm,
+        "fund_all": fund_norm,
+        "bond_scores": bond_scores_static,
+    }
+
     profiles = criteria["profiles"]
     if selected_profiles:
         wanted = {p.lower() for p in selected_profiles}
         profiles = [p for p in profiles if p["name"].lower() in wanted]
 
     verdict_results: List[Dict] = []
+    state_file_path: Optional[str] = None
+    pool: Optional[ProcessPoolExecutor] = None
 
-    for prof in profiles:
-        p_name = prof["name"]
-        r_score = float(prof["risk_score"])
-        etf_ticker = str(prof["allocation_etf"]).upper()
-        logger.info("=== Evaluating Profile: %s (risk_score=%.0f, ETF=%s) ===", p_name, r_score, etf_ticker)
+    try:
+        if n_null_draws > 0:
+            if workers <= 1:
+                _WORKER_STATE = shared_state
+            else:
+                fd, state_file_path = tempfile.mkstemp(prefix="verdict_state_", suffix=".pkl")
+                os.close(fd)
+                with open(state_file_path, "wb") as fh:
+                    pickle.dump(shared_state, fh, protocol=pickle.HIGHEST_PROTOCOL)
+                pool = ProcessPoolExecutor(
+                    max_workers=workers,
+                    initializer=_init_null_worker,
+                    initargs=(state_file_path,),
+                )
 
-        port_plans: List[Tuple[pd.Timestamp, pd.Timestamp, Dict[str, float]]] = []
-        blend_plans: List[Tuple[pd.Timestamp, pd.Timestamp, Dict[str, float]]] = []
+        for prof in profiles:
+            p_name = prof["name"]
+            r_score = float(prof["risk_score"])
+            etf_ticker = str(prof["allocation_etf"]).upper()
+            logger.info("=== Evaluating Profile: %s (risk_score=%.0f, ETF=%s) ===", p_name, r_score, etf_ticker)
 
-        for ctx in quarter_contexts:
-            comp_df = ctx["comp_df"]
-            if comp_df is None or comp_df.empty:
-                port_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
-                blend_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
-                continue
+            port_plans: List[Tuple[pd.Timestamp, pd.Timestamp, Dict[str, float]]] = []
+            blend_plans: List[Tuple[pd.Timestamp, pd.Timestamp, Dict[str, float]]] = []
 
-            port = build_portfolio_enhanced(
-                composite_df=comp_df,
-                stock_risk_df=ctx["stock_risk"],
-                investor_risk_score=r_score,
-                capital=100_000.0,
-                fundamental_df=ctx["fund_hist"],
-                daily_prices=ctx["prices_hist"],
-                spy_daily=ctx["spy_hist"],
-                max_stocks=10,
-                as_of_date=ctx["as_of_str"],
-                bond_scores=ctx["bond_scores"],
-                equity_exposure=ctx["equity_exposure"],
+            for ctx in quarter_contexts:
+                comp_df = ctx["comp_df"]
+                if comp_df is None or comp_df.empty:
+                    port_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
+                    blend_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
+                    continue
+
+                port = build_portfolio_enhanced(
+                    composite_df=comp_df,
+                    stock_risk_df=ctx["stock_risk"],
+                    investor_risk_score=r_score,
+                    capital=100_000.0,
+                    fundamental_df=fund_norm.iloc[: ctx["fund_end_idx"]],
+                    daily_prices=daily_prices_norm.iloc[: ctx["prices_end_idx"]],
+                    spy_daily=spy_norm.iloc[: ctx["spy_end_idx"]],
+                    max_stocks=10,
+                    as_of_date=ctx["as_of_str"],
+                    bond_scores=bond_scores_static,
+                    equity_exposure=ctx["equity_exposure"],
+                )
+
+                if "error" in port:
+                    logger.warning("Rebalance %s skipped for %s: %s", ctx["as_of_str"], p_name, port["error"])
+                    port_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
+                    blend_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
+                    continue
+
+                target_w: Dict[str, float] = {}
+                eq_sum = 0.0
+                bd_sum = 0.0
+                for a in port.get("allocations", []):
+                    tkr = str(a["ticker"]).upper()
+                    w = float(a.get("weight_pct", 0.0)) / 100.0
+                    target_w[tkr] = w
+                    if str(a.get("type", "Equity")).lower() == "bond":
+                        bd_sum += w
+                    else:
+                        eq_sum += w
+
+                cash_w = max(0.0, 1.0 - eq_sum - bd_sum)
+                if cash_w > 1e-6:
+                    target_w["CASH"] = cash_w
+
+                port_plans.append((ctx["seg_start"], ctx["seg_end"], target_w))
+
+                blend_w: Dict[str, float] = {}
+                if eq_sum > 1e-6:
+                    blend_w["SPY"] = eq_sum
+                if bd_sum > 1e-6:
+                    blend_w["AGG" if "AGG" in returns_wide.columns else "CASH"] = bd_sum
+                if cash_w > 1e-6:
+                    blend_w["CASH"] = cash_w
+                blend_plans.append((ctx["seg_start"], ctx["seg_end"], blend_w))
+
+            port_daily = simulate_quarterly_drifted_returns(
+                port_plans,
+                returns_wide=returns_wide,
+                rf_daily=rf_daily,
+                bps_per_side=bps_per_side,
+                annual_fee_bps=annual_fee_bps,
+            )
+            blend_daily = simulate_quarterly_drifted_returns(
+                blend_plans,
+                returns_wide=returns_wide,
+                rf_daily=rf_daily,
+                bps_per_side=blend_bps,
+                annual_fee_bps=0.0,
+            )
+            etf_daily = (
+                returns_wide[etf_ticker].reindex(port_daily.index).dropna()
+                if etf_ticker in returns_wide.columns
+                else None
             )
 
-            if "error" in port:
-                logger.warning("Rebalance %s skipped for %s: %s", ctx["as_of_str"], p_name, port["error"])
-                port_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
-                blend_plans.append((ctx["seg_start"], ctx["seg_end"], {"CASH": 1.0}))
-                continue
-
-            target_w: Dict[str, float] = {}
-            eq_sum = 0.0
-            bd_sum = 0.0
-            for a in port.get("allocations", []):
-                tkr = str(a["ticker"]).upper()
-                w = float(a.get("weight_pct", 0.0)) / 100.0
-                target_w[tkr] = w
-                if str(a.get("type", "Equity")).lower() == "bond":
-                    bd_sum += w
+            null_sharpes: List[float] = []
+            null_cagrs: List[float] = []
+            if n_null_draws > 0:
+                logger.info("Running %d random-null draws for %s (workers=%d)...", n_null_draws, p_name, workers)
+                seeds = [base_seed + int(r_score) * 10_000 + i for i in range(n_null_draws)]
+                if pool is None:
+                    pairs = _evaluate_null_batch(seeds, r_score, bps_per_side, annual_fee_bps)
+                    for sh, cg in pairs:
+                        null_sharpes.append(sh)
+                        null_cagrs.append(cg)
                 else:
-                    eq_sum += w
-
-            cash_w = max(0.0, 1.0 - eq_sum - bd_sum)
-            if cash_w > 1e-6:
-                target_w["CASH"] = cash_w
-
-            port_plans.append((ctx["seg_start"], ctx["seg_end"], target_w))
-
-            # Matched passive blend: SPY (equity%) + AGG (bond%) + CASH/BIL (cash%)
-            blend_w: Dict[str, float] = {}
-            if eq_sum > 1e-6:
-                blend_w["SPY"] = eq_sum
-            if bd_sum > 1e-6:
-                blend_w["AGG" if "AGG" in returns_wide.columns else "CASH"] = bd_sum
-            if cash_w > 1e-6:
-                blend_w["CASH"] = cash_w
-            blend_plans.append((ctx["seg_start"], ctx["seg_end"], blend_w))
-
-        port_daily = simulate_quarterly_drifted_returns(
-            port_plans,
-            returns_wide=returns_wide,
-            rf_daily=rf_daily,
-            bps_per_side=bps_per_side,
-            annual_fee_bps=annual_fee_bps,
-        )
-        blend_daily = simulate_quarterly_drifted_returns(
-            blend_plans,
-            returns_wide=returns_wide,
-            rf_daily=rf_daily,
-            bps_per_side=blend_bps,
-            annual_fee_bps=0.0,
-        )
-        etf_daily = (
-            returns_wide[etf_ticker].reindex(port_daily.index).dropna()
-            if etf_ticker in returns_wide.columns
-            else None
-        )
-
-        # Run 500-draw Random-Portfolio Null
-        null_sharpes: List[float] = []
-        null_cagrs: List[float] = []
-        if n_null_draws > 0:
-            logger.info("Running %d random-null draws for %s (workers=%d)...", n_null_draws, p_name, workers)
-            seeds = [base_seed + int(r_score) * 10_000 + i for i in range(n_null_draws)]
-            if workers <= 1:
-                pairs = _evaluate_null_batch(
-                    seeds,
-                    quarter_contexts,
-                    r_score,
-                    returns_wide,
-                    rf_daily,
-                    bps_per_side,
-                    annual_fee_bps,
-                )
-                for sh, cg in pairs:
-                    null_sharpes.append(sh)
-                    null_cagrs.append(cg)
-            else:
-                chunk_size = max(1, int(np.ceil(len(seeds) / workers)))
-                batches = [seeds[i : i + chunk_size] for i in range(0, len(seeds), chunk_size)]
-                with ProcessPoolExecutor(max_workers=workers) as pool:
+                    chunk_size = max(1, int(np.ceil(len(seeds) / (workers * 2))))
+                    batches = [seeds[i : i + chunk_size] for i in range(0, len(seeds), chunk_size)]
                     futs = [
-                        pool.submit(
-                            _evaluate_null_batch,
-                            b,
-                            quarter_contexts,
-                            r_score,
-                            returns_wide,
-                            rf_daily,
-                            bps_per_side,
-                            annual_fee_bps,
-                        )
+                        pool.submit(_evaluate_null_batch, b, r_score, bps_per_side, annual_fee_bps)
                         for b in batches
                     ]
                     for fut in as_completed(futs):
@@ -805,18 +883,23 @@ def run_verdict(
                             null_sharpes.append(sh)
                             null_cagrs.append(cg)
 
-        prof_verdict = evaluate_profile_verdict(
-            profile_name=p_name,
-            port_returns=port_daily,
-            blend_returns=blend_daily,
-            etf_name=etf_ticker,
-            etf_returns=etf_daily,
-            rf_daily=rf_daily,
-            random_null_sharpes=null_sharpes,
-            random_null_cagrs=null_cagrs,
-            criteria=criteria,
-        )
-        verdict_results.append(prof_verdict)
+            prof_verdict = evaluate_profile_verdict(
+                profile_name=p_name,
+                port_returns=port_daily,
+                blend_returns=blend_daily,
+                etf_name=etf_ticker,
+                etf_returns=etf_daily,
+                rf_daily=rf_daily,
+                random_null_sharpes=null_sharpes,
+                random_null_cagrs=null_cagrs,
+                criteria=criteria,
+            )
+            verdict_results.append(prof_verdict)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
+        if state_file_path and os.path.exists(state_file_path):
+            os.remove(state_file_path)
 
     report_text = format_verdict_report(verdict_results, criteria_path)
     print("\n" + report_text)

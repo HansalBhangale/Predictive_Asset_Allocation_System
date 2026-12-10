@@ -1,0 +1,29 @@
+==============================================================================================
+OUT-OF-SAMPLE WALK-FORWARD VERDICT REPORT  |  criteria sha256=e14f209bab69
+==============================================================================================
+
+[GROWTH]  Window: 2012-01-04 -> 2026-12-04
+----------------------------------------------------------------------------------------------
+  Series                     Net CAGR      Vol   Sharpe    Max DD   Worst 12M
+  Your Portfolio               20.95%   16.74%     1.13    -22.8%       -8.8%
+  Matched Passive Blend        10.93%   12.81%     0.75    -27.4%      -17.8%
+  AOR (Buyable ETF)             7.70%   10.02%     0.64    -22.9%      -19.6%
+
+  Criterion                            Threshold                Observed                   Status
+  ------------------------------------------------------------------------------------------
+  Net Sharpe vs matched blend          > blend & boot >= 80%    1.13 vs 0.75 (boot 99%)    PASS
+  Net CAGR vs matched blend            >= +1.0%/yr              +10.02%/yr (20.95% vs 10.93%) PASS
+  Max drawdown vs blend                Not worse than blend     -22.8% vs -27.4% (+4.6%)   PASS
+  Random-null percentile (500 draws)   >= 80th pct              100.0th pct Sharpe (100.0th CAGR) PASS
+  Sub-period consistency               >= 3 of 4 (sharpe)       3 / 4                      PASS
+  Alpha t-stat (Newey-West HAC)        >= 1.5                   t = 3.59 (alpha +8.60%/yr, L=8) PASS
+
+  Sub-Periods:
+    2012-2015 [WIN ]  CAGR  19.0% vs  11.4%  |  Sharpe 1.47 vs 1.14
+    2016-2019 [WIN ]  CAGR  21.7% vs  10.8%  |  Sharpe 1.56 vs 0.95
+    2020-2022 [WIN ]  CAGR  29.0% vs   4.6%  |  Sharpe 1.15 vs 0.31
+    2023-2026 [LOSS]  CAGR  16.4% vs  15.7%  |  Sharpe 0.70 vs 0.90
+
+  >>> VERDICT: PASS — Stock selection earns its keep; launch with OOS evidence & live paper track.
+
+==============================================================================================
